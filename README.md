@@ -1,0 +1,91 @@
+# Open Board: setup guide
+
+A live brainstorming board with sticky notes. Participants join with only a name and need no account.
+
+**What's in this folder**
+
+| File | What it is |
+|---|---|
+| `index.html`, `app.js` | The app. Don't edit these. |
+| `firebase-config.js` | The only file you edit: paste your Firebase details here. |
+| `database.rules.json` | Security rules you paste into Firebase once. |
+
+Setup takes about 10 minutes and is done once.
+
+---
+
+## 1. Create the Firebase project (free)
+
+1. Go to **console.firebase.google.com** and sign in with a Google account.
+2. Click **Create a project**. Name it (e.g. `open-board`). You can switch Google Analytics off. Click **Create**.
+
+## 2. Turn on anonymous sign-in
+
+This step is what lets participants join without an account.
+
+1. In the left menu, open **Build → Authentication** and click **Get started**.
+2. Open the **Sign-in method** tab, choose **Anonymous**, switch it **on**, and click **Save**.
+
+## 3. Create the database
+
+1. Open **Build → Realtime Database** and click **Create database**.
+2. Location: choose **Belgium (europe-west1)** so the data stays in the EU.
+3. Choose **Start in locked mode** and click **Enable**.
+4. Open the **Rules** tab. Delete everything in it, paste the full contents of `database.rules.json`, and click **Publish**.
+
+## 4. Copy your config into `firebase-config.js`
+
+1. Click the gear icon ⚙ next to *Project Overview* and open **Project settings**.
+2. Under **Your apps**, click the web icon **`</>`**. Give it a nickname, leave *Hosting* unticked, and click **Register app**.
+3. You'll see a block like `const firebaseConfig = { apiKey: "...", ... }`.
+4. Open `firebase-config.js` in any text editor (TextEdit, Notepad). Replace the placeholder values with yours and save.
+   - Make sure `databaseURL` is included. If it's missing from the block Firebase shows you, copy it from the top of the Realtime Database page (it looks like `https://open-board-xxxx-default-rtdb.europe-west1.firebasedatabase.app`).
+
+These values aren't passwords. They only point the app to your project, and the rules from step 3 control what people can do.
+
+## 5. Put it online (free)
+
+**Netlify Drop (easiest):**
+1. Go to **app.netlify.com/drop** and create a free account.
+2. Drag this whole folder onto the page. After a few seconds you get a URL such as `https://cheerful-otter-123.netlify.app`.
+3. Optional: in *Site configuration → Change site name*, choose something readable, like `davids-board`.
+
+To update the site later (for example after changing the config), open your site in Netlify, go to **Deploys**, and drag the folder in again.
+
+You can also use any static host (GitHub Pages, your own web space). Upload the four files as they are.
+
+---
+
+## Running a session
+
+1. Open your URL, name the board, and click **Create board**. You are now the **facilitator** in this browser.
+2. Click **Share** to copy the participant link and send it to your group.
+3. Participants open the link, type their name, and start adding notes.
+
+**Everyone can**
+- Double-click empty space (or press **N**, or use **＋ Note**) to add a note. Type, then click outside or press **Esc**.
+- Drag a note to move it. Drag its bottom-right corner to resize it. Double-click it to edit.
+- Select a note to change its color, duplicate it, or delete it (or press **Delete**).
+- Add a **Section** to group notes. Dragging a section moves the notes inside it. Double-click a section's title to rename it. Use **⋯ → Section columns** for a ready-made *Ideas · Questions · Next steps* layout.
+- Vote on notes with the ● button. Click again to take the vote back.
+- Move around by dragging empty space, zoom with Ctrl/⌘ + scroll (or pinch on a phone), and use **Fit** to see everything.
+- Use **⋯ → Download image / spreadsheet** to export the board as a PNG or CSV (with sections and vote counts).
+
+**Only the facilitator can (⋯ menu)**
+- **Lock board**: participants can still see the board but can't change it.
+- **Start timer**: a countdown that everyone sees.
+- **Open/close voting**, set **votes per person** (e.g. 3 for dot voting), and **clear all votes**.
+- Rename the board by clicking its title.
+- **Copy facilitator link**: gives another browser (or a co-facilitator) the same rights. Keep it private.
+
+Your recent boards are listed on the start page.
+
+---
+
+## Good to know
+
+- **Who can get in:** anyone with the link can join and edit. Board links are random and can't be guessed or listed, but treat a link as you would a meeting link.
+- **Facilitator rights live in your browser.** If you clear your browser data or switch devices, use the facilitator link (save it somewhere safe after creating a board).
+- **Free tier limits:** Firebase's free plan allows about 100 people connected at the same time across all your boards, which is plenty for workshops. For larger events, switch the project to the pay-as-you-go *Blaze* plan; costs at workshop scale are usually cents.
+- **Privacy:** the database stores only what people type (names and notes) and is located in the EU if you chose Belgium. Delete old boards in **Realtime Database → Data** by hovering over `boards/<id>` and clicking the trash icon. Board ids are the part after `#b=` in the link.
+- **If it says "Could not connect":** check that Anonymous sign-in is on (step 2) and that `databaseURL` is filled in (step 4).
