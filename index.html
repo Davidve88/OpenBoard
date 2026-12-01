@@ -74,7 +74,7 @@ input{font:inherit}
 .resize{position:absolute;right:0;bottom:0;width:16px;height:16px;cursor:nwse-resize;opacity:0}
 .resize::after{content:"";position:absolute;right:4px;bottom:4px;width:7px;height:7px;border-right:2px solid rgba(0,0,0,.3);border-bottom:2px solid rgba(0,0,0,.3)}
 .note:hover .resize,.note.sel .resize,.frame.sel .resize,.frame:hover .resize{opacity:1}
-.readonly .resize{display:none}
+.readonly .resize,.note.locked .resize{display:none}
 
 .cursor{position:absolute;left:0;top:0;pointer-events:none;transform-origin:0 0;transition:transform .08s linear;z-index:2147483000}
 .cursor svg{display:block}

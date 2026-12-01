@@ -64,14 +64,16 @@ You can also use any static host (GitHub Pages, your own web space). Upload the 
 
 **Everyone can**
 - Double-click empty space (or press **N**, or use **＋ Note**) to add a note. Type, then click outside or press **Esc**.
-- Drag a note to move it. Drag its bottom-right corner to resize it. Double-click it to edit.
-- Select a note to change its color, duplicate it, or delete it (or press **Delete**).
+- Drag any note to move it, including other people's notes, so the group can cluster ideas together.
+- **Your own notes:** double-click to edit, drag the bottom-right corner to resize, select to change the color or delete it (or press **Delete**).
+- **Other people's notes:** you can move, vote on, or duplicate them (the copy becomes yours), but only the author or the facilitator can edit or delete them.
 - Add a **Section** to group notes. Dragging a section moves the notes inside it. Double-click a section's title to rename it. Use **⋯ → Section columns** for a ready-made *Ideas · Questions · Next steps* layout.
 - Vote on notes with the ● button. Click again to take the vote back.
 - Move around by dragging empty space, zoom with Ctrl/⌘ + scroll (or pinch on a phone), and use **Fit** to see everything.
 - Use **⋯ → Download image / spreadsheet** to export the board as a PNG or CSV (with sections and vote counts).
 
 **Only the facilitator can (⋯ menu)**
+- Edit or delete any note.
 - **Lock board**: participants can still see the board but can't change it.
 - **Start timer**: a countdown that everyone sees.
 - **Open/close voting**, set **votes per person** (e.g. 3 for dot voting), and **clear all votes**.
@@ -89,3 +91,4 @@ Your recent boards are listed on the start page.
 - **Free tier limits:** Firebase's free plan allows about 100 people connected at the same time across all your boards, which is plenty for workshops. For larger events, switch the project to the pay-as-you-go *Blaze* plan; costs at workshop scale are usually cents.
 - **Privacy:** the database stores only what people type (names and notes) and is located in the EU if you chose Belgium. Delete old boards in **Realtime Database → Data** by hovering over `boards/<id>` and clicking the trash icon. Board ids are the part after `#b=` in the link.
 - **If it says "Could not connect":** check that Anonymous sign-in is on (step 2) and that `databaseURL` is filled in (step 4).
+- **Note ownership is tied to the browser.** If someone switches device or clears their browser data, they can still see and move their old notes but can no longer edit them. You, as facilitator, still can.

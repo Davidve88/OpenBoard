@@ -18,70 +18,126 @@
     "boards": {
       "$board": {
         ".read": "auth != null && data.child('meta').exists()",
-
         "meta": {
           ".write": "auth != null && root.child('admins').child($board).child(auth.uid).exists()",
           ".validate": "newData.hasChildren(['title'])",
-          "title": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 80" },
-          "locked": { ".validate": "newData.isBoolean()" },
-          "votingOff": { ".validate": "newData.isBoolean()" },
-          "voteLimit": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99" },
-          "timerEnd": { ".validate": "newData.isNumber()" },
-          "createdAt": { ".validate": "newData.isNumber()" },
-          "$other": { ".validate": false }
-        },
-
-        "notes": {
-          "$note": {
-            ".write": "auth != null && root.child('boards').child($board).child('meta').exists() && (root.child('boards').child($board).child('meta/locked').val() !== true || root.child('admins').child($board).child(auth.uid).exists())",
-            ".validate": "newData.hasChildren(['x', 'y', 'w', 'h'])",
-            "x": { ".validate": "newData.isNumber()" },
-            "y": { ".validate": "newData.isNumber()" },
-            "w": { ".validate": "newData.isNumber() && newData.val() >= 50 && newData.val() <= 4000" },
-            "h": { ".validate": "newData.isNumber() && newData.val() >= 50 && newData.val() <= 4000" },
-            "z": { ".validate": "newData.isNumber()" },
-            "text": { ".validate": "newData.isString() && newData.val().length <= 1000" },
-            "color": { ".validate": "newData.isString() && newData.val().length <= 20" },
-            "author": { ".validate": "newData.isString() && newData.val().length <= 30" },
-            "authorUid": { ".validate": "newData.isString() && newData.val().length <= 128" },
-            "$other": { ".validate": false }
+          "title": {
+            ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 80"
+          },
+          "locked": {
+            ".validate": "newData.isBoolean()"
+          },
+          "votingOff": {
+            ".validate": "newData.isBoolean()"
+          },
+          "voteLimit": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99"
+          },
+          "timerEnd": {
+            ".validate": "newData.isNumber()"
+          },
+          "createdAt": {
+            ".validate": "newData.isNumber()"
+          },
+          "$other": {
+            ".validate": false
           }
         },
-
+        "notes": {
+          "$note": {
+            ".write": "auth != null && root.child('boards').child($board).child('meta').exists() && (root.child('boards').child($board).child('meta/locked').val() !== true || root.child('admins').child($board).child(auth.uid).exists()) && (root.child('admins').child($board).child(auth.uid).exists() || (!data.exists() && newData.child('authorUid').val() === auth.uid) || (data.child('authorUid').val() === auth.uid && (!newData.exists() || newData.child('authorUid').val() === auth.uid)) || (data.exists() && newData.exists() && newData.child('text').val() === data.child('text').val() && newData.child('color').val() === data.child('color').val() && newData.child('w').val() === data.child('w').val() && newData.child('h').val() === data.child('h').val() && newData.child('author').val() === data.child('author').val() && newData.child('authorUid').val() === data.child('authorUid').val()))",
+            ".validate": "newData.hasChildren(['x', 'y', 'w', 'h'])",
+            "x": {
+              ".validate": "newData.isNumber()"
+            },
+            "y": {
+              ".validate": "newData.isNumber()"
+            },
+            "w": {
+              ".validate": "newData.isNumber() && newData.val() >= 50 && newData.val() <= 4000"
+            },
+            "h": {
+              ".validate": "newData.isNumber() && newData.val() >= 50 && newData.val() <= 4000"
+            },
+            "z": {
+              ".validate": "newData.isNumber()"
+            },
+            "text": {
+              ".validate": "newData.isString() && newData.val().length <= 1000"
+            },
+            "color": {
+              ".validate": "newData.isString() && newData.val().length <= 20"
+            },
+            "author": {
+              ".validate": "newData.isString() && newData.val().length <= 30"
+            },
+            "authorUid": {
+              ".validate": "newData.isString() && newData.val().length <= 128"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        },
         "frames": {
           "$frame": {
             ".write": "auth != null && root.child('boards').child($board).child('meta').exists() && (root.child('boards').child($board).child('meta/locked').val() !== true || root.child('admins').child($board).child(auth.uid).exists())",
             ".validate": "newData.hasChildren(['x', 'y', 'w', 'h'])",
-            "x": { ".validate": "newData.isNumber()" },
-            "y": { ".validate": "newData.isNumber()" },
-            "w": { ".validate": "newData.isNumber() && newData.val() >= 50 && newData.val() <= 4000" },
-            "h": { ".validate": "newData.isNumber() && newData.val() >= 50 && newData.val() <= 4000" },
-            "title": { ".validate": "newData.isString() && newData.val().length <= 80" },
-            "color": { ".validate": "newData.isString() && newData.val().length <= 20" },
-            "$other": { ".validate": false }
+            "x": {
+              ".validate": "newData.isNumber()"
+            },
+            "y": {
+              ".validate": "newData.isNumber()"
+            },
+            "w": {
+              ".validate": "newData.isNumber() && newData.val() >= 50 && newData.val() <= 4000"
+            },
+            "h": {
+              ".validate": "newData.isNumber() && newData.val() >= 50 && newData.val() <= 4000"
+            },
+            "title": {
+              ".validate": "newData.isString() && newData.val().length <= 80"
+            },
+            "color": {
+              ".validate": "newData.isString() && newData.val().length <= 20"
+            },
+            "$other": {
+              ".validate": false
+            }
           }
         },
-
         "votes": {
           ".write": "auth != null && root.child('admins').child($board).child(auth.uid).exists()",
           "$note": {
             "$uid": {
               ".write": "auth != null && auth.uid === $uid && root.child('boards').child($board).child('meta').exists() && root.child('boards').child($board).child('meta/votingOff').val() !== true",
               ".validate": "newData.val() === true"
-            }
+            },
+            ".write": "auth != null && !newData.exists() && !newData.parent().parent().child('notes').child($note).exists()"
           }
         },
-
         "presence": {
           "$uid": {
             "$tab": {
               ".write": "auth != null && auth.uid === $uid && root.child('boards').child($board).child('meta').exists()",
-              "name": { ".validate": "newData.isString() && newData.val().length <= 30" },
-              "color": { ".validate": "newData.isString() && newData.val().length <= 20" },
-              "x": { ".validate": "newData.isNumber()" },
-              "y": { ".validate": "newData.isNumber()" },
-              "t": { ".validate": "newData.isNumber()" },
-              "$other": { ".validate": false }
+              "name": {
+                ".validate": "newData.isString() && newData.val().length <= 30"
+              },
+              "color": {
+                ".validate": "newData.isString() && newData.val().length <= 20"
+              },
+              "x": {
+                ".validate": "newData.isNumber()"
+              },
+              "y": {
+                ".validate": "newData.isNumber()"
+              },
+              "t": {
+                ".validate": "newData.isNumber()"
+              },
+              "$other": {
+                ".validate": false
+              }
             }
           }
         }
