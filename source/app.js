@@ -23,7 +23,11 @@ const colorFor = (id) => { let x = 0; for (const c of id) x = (x * 31 + c.charCo
 function screen(id) { document.querySelectorAll('.screen').forEach((s) => { s.hidden = s.id !== id; }); }
 function fatal(msg) { $('#fatalmsg').textContent = msg; screen('fatal'); }
 let toastT;
-function toast(msg) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, 2200); }
+function toast(msg, action, fn, ms = 2200) {
+  const t = $('#toast'); t.textContent = msg; t.hidden = false;
+  if (action) { const b = h('button', 'toast-btn', action); b.onclick = () => { t.hidden = true; fn(); }; t.append(b); }
+  clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, action ? ms : 2200);
+}
 async function copy(text, msg) {
   try { await navigator.clipboard.writeText(text); toast(msg); }
   catch { ask('Copy this link', text); }
@@ -463,6 +467,7 @@ function openBoard(B, initialMeta, myName, isAdmin) {
       }
       tb.append(h('div', 'sep'));
     } else if (ids.length === 1) { const who = h('span', 'chip', 'by ' + (S.notes[ids[0]].author || 'someone')); who.style.fontWeight = '500'; tb.append(who); }
+    if (isAdmin && ids.length >= 3) { const c = h('button', 'ibtn cl-btn', '✦ Cluster'); c.title = 'Group the selected notes by similar ideas (AI)'; c.onclick = openCluster; tb.append(c); }
     const d = h('button', 'ibtn', '⧉'); d.title = 'Duplicate (Ctrl/⌘ + D)'; d.onclick = duplicateSelected; tb.append(d);
     if (mine.length) { const del = h('button', 'ibtn', '🗑'); del.title = 'Delete (Del)'; del.onclick = deleteSelected; tb.append(del); }
     tb.hidden = false; placeToolbar();
@@ -548,7 +553,7 @@ function openBoard(B, initialMeta, myName, isAdmin) {
     const x0 = Math.min(...ids.map((i) => S.notes[i].x)), y0 = Math.min(...ids.map((i) => S.notes[i].y));
     pasteNotes(clip.notes, { x: x0 + 40, y: y0 + 40 });
   }
-  const typing = (e) => editing || (e.target && e.target.closest && e.target.closest('input, textarea, [contenteditable=true]')) || !$('#modal').hidden;
+  const typing = (e) => editing || (e.target && e.target.closest && e.target.closest('input, textarea, [contenteditable=true]')) || !$('#modal').hidden || !$('#cluster').hidden;
   document.addEventListener('copy', (e) => {
     if (typing(e) || !selIds().length) return;
     const clip = clipFrom(selIds());
@@ -798,6 +803,7 @@ function openBoard(B, initialMeta, myName, isAdmin) {
         update(R('meta'), { voteLimit: n }).catch(denied);
       }));
       m.append(item('Clear all votes', '', () => remove(R('votes')).catch(denied)));
+      if (LS.get('ob:gemini')) m.append(item('Remove AI key', 'from this browser', () => { LS.set('ob:gemini', ''); toast('AI key removed from this browser'); }));
       m.append(item('Copy facilitator link', 'keep this private', () => copy(location.origin + location.pathname + '#b=' + B + '&k=' + LS.get('ob:key:' + B), 'Facilitator link copied. Only share it with co-facilitators.')));
     }
     const r = $('#menuBtn').getBoundingClientRect();
@@ -867,6 +873,163 @@ function openBoard(B, initialMeta, myName, isAdmin) {
     }
     cv.toBlob((bl) => download(bl, fileName('png')), 'image/png');
   }
+
+  /* ---------- AI clustering (facilitator only, Gemini) ---------- */
+  const GEMINI_MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.1-flash-lite', 'gemini-2.5-flash'];
+  const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/models/';
+  const CL = { ids: [], result: null, busy: false };
+  const cl$ = (s) => $('#cluster ' + s);
+
+  function openCluster() {
+    if (!isAdmin) return;
+    const ids = selIds().filter((i) => (S.notes[i].text || '').trim());
+    if (ids.length < 3) return toast('Select at least 3 notes with text to cluster');
+    CL.ids = ids; CL.result = null;
+    $('#cluster').hidden = false;
+    clusterView(LS.get('ob:gemini') ? 'setup' : 'key');
+  }
+  function closeCluster() { $('#cluster').hidden = true; CL.busy = false; }
+  function clusterView(v, msg = '') {
+    ['key', 'setup', 'busy', 'result'].forEach((k) => { cl$('.cv-' + k).hidden = k !== v; });
+    cl$('.cl-err').textContent = msg;
+    cl$('.cl-count').textContent = CL.ids.length;
+    if (v === 'key') { cl$('#clKey').value = ''; setTimeout(() => cl$('#clKey').focus()); }
+    if (v === 'result') renderClusterResult();
+  }
+  async function askGemini(prompt) {
+    const key = LS.get('ob:gemini');
+    const saved = LS.get('ob:geminiModel');
+    const order = saved ? [saved, ...GEMINI_MODELS.filter((m) => m !== saved)] : GEMINI_MODELS;
+    let lastErr = '';
+    for (const model of order) {
+      let res;
+      try {
+        res = await fetch(GEMINI_URL + model + ':generateContent', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+          body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature: 0.2 } }),
+        });
+      } catch (e) { throw new Error('Could not reach Gemini. Check your internet connection.'); }
+      let body = null; try { body = await res.json(); } catch {}
+      if (res.ok) {
+        const text = (body?.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('');
+        if (!text) { lastErr = 'Gemini returned an empty answer.'; continue; }
+        LS.set('ob:geminiModel', model);
+        return text;
+      }
+      const msg = body?.error?.message || res.statusText;
+      if (res.status === 400 && /api key|API_KEY/i.test(msg)) { const e = new Error('Gemini did not accept this API key.'); e.badKey = true; throw e; }
+      if (res.status === 403 && /api key|leaked|PERMISSION/i.test(msg)) { const e = new Error('Gemini refused this key: ' + msg); e.badKey = true; throw e; }
+      lastErr = msg; // model not found / not in free tier / rate limited: try the next model
+    }
+    throw new Error('Gemini could not run the clustering. ' + (/quota|RESOURCE_EXHAUSTED|rate/i.test(lastErr) ? 'The free limit is used up for now; try again in a minute.' : lastErr));
+  }
+  async function runCluster() {
+    if (CL.busy) return;
+    CL.busy = true; clusterView('busy');
+    const k = cl$('#clN').value;
+    const list = CL.ids.map((id, i) => `n${i + 1}: ${S.notes[id].text.trim().replace(/\s+/g, ' ').slice(0, 400)}`).join('\n');
+    const prompt = [
+      'You are helping a workshop facilitator organize brainstorming sticky notes.',
+      'Group the notes below into clusters of similar ideas, based on meaning, not on shared words.',
+      k === 'auto' ? 'Choose the number of clusters that fits best, between 2 and 8.' : `Make exactly ${k} clusters.`,
+      'Every note id must appear in exactly one cluster. A note that fits nowhere goes into a cluster named "Other".',
+      'Give each cluster a short, clear name (1 to 4 words) in the same language as most of the notes.',
+      'Answer with JSON only, no other text, in this exact shape:',
+      '{"clusters":[{"name":"Cluster name","notes":["n1","n4"]}]}',
+      '',
+      'Notes:',
+      list,
+    ].join('\n');
+    try {
+      const raw = await askGemini(prompt);
+      if (!CL.busy) return;
+      CL.result = parseClusters(raw);
+      CL.busy = false; clusterView('result');
+    } catch (e) {
+      CL.busy = false;
+      if (e.badKey) { LS.set('ob:gemini', ''); clusterView('key', e.message + ' Paste a valid key.'); }
+      else clusterView('setup', e.message);
+    }
+  }
+  function parseClusters(raw) {
+    const m = raw.match(/\{[\s\S]*\}/);
+    let data; try { data = JSON.parse(m ? m[0] : raw); } catch { throw new Error('Gemini answered in an unexpected format. Please try again.'); }
+    const byKey = new Map(CL.ids.map((id, i) => ['n' + (i + 1), id]));
+    const used = new Set(); const out = [];
+    for (const c of data.clusters || []) {
+      const notes = [];
+      for (const k of c.notes || []) { const id = byKey.get(String(k).trim()); if (id && !used.has(id)) { used.add(id); notes.push(id); } }
+      if (notes.length) out.push({ name: String(c.name || 'Cluster').trim().slice(0, 60) || 'Cluster', notes });
+    }
+    const missing = CL.ids.filter((id) => !used.has(id));
+    if (missing.length) {
+      const other = out.find((c) => /^other$/i.test(c.name));
+      other ? other.notes.push(...missing) : out.push({ name: 'Other', notes: missing });
+    }
+    if (!out.length) throw new Error('Gemini returned no clusters. Please try again.');
+    return out;
+  }
+  function renderClusterResult() {
+    const box = cl$('.cl-list'); box.textContent = '';
+    CL.result.forEach((c, i) => {
+      const row = h('div', 'cl-row');
+      const name = h('input', 'field cl-name'); name.value = c.name; name.maxLength = 60;
+      name.oninput = () => { CL.result[i].name = name.value; };
+      const head = h('div', 'cl-head'); head.append(name, h('span', 'chip', c.notes.length + (c.notes.length === 1 ? ' note' : ' notes')));
+      const prev = h('div', 'cl-prev', c.notes.slice(0, 3).map((id) => '“' + (S.notes[id]?.text || '').trim().slice(0, 50) + '”').join('  ·  ') + (c.notes.length > 3 ? '  …' : ''));
+      row.append(head, prev); box.append(row);
+    });
+  }
+  function applyClusters() {
+    const clusters = CL.result.map((c) => ({ ...c, notes: c.notes.filter((id) => S.notes[id]) })).filter((c) => c.notes.length);
+    if (!clusters.length) return closeCluster();
+    const all = clusters.flatMap((c) => c.notes);
+    const x0 = Math.min(...all.map((i) => S.notes[i].x)), y0 = Math.min(...all.map((i) => S.notes[i].y));
+    const cell = clamp(Math.max(...all.map((i) => Math.max(S.notes[i].w, S.notes[i].h))) + 20, 140, 440);
+    const pad = 30, gap = 60, perRow = 4;
+    const before = {}; all.forEach((i) => { before[i] = { x: S.notes[i].x, y: S.notes[i].y }; });
+    const u = {}; const frameIds = [];
+    let fx = x0, fy = y0 + 40, rowH = 0;
+    clusters.forEach((c, ci) => {
+      if (ci && ci % perRow === 0) { fx = x0; fy += rowH + gap + 40; rowH = 0; }
+      const cols = Math.min(4, Math.ceil(Math.sqrt(c.notes.length))), rows = Math.ceil(c.notes.length / cols);
+      const fw = pad * 2 + cols * cell - 20, fh = pad * 2 + rows * cell - 20;
+      const fid = push(R('frames')).key; frameIds.push(fid);
+      const f = { x: Math.round(fx), y: Math.round(fy), w: fw, h: fh, title: (c.name || 'Cluster').trim().slice(0, 80) || 'Cluster', color: Object.keys(FRAME_COLORS)[ci % 4] };
+      S.frames[fid] = f; u[`frames/${fid}`] = f;
+      c.notes.forEach((id, k) => {
+        const n = S.notes[id];
+        n.x = Math.round(fx + pad + (k % cols) * cell); n.y = Math.round(fy + pad + Math.floor(k / cols) * cell);
+        u[`notes/${id}/x`] = n.x; u[`notes/${id}/y`] = n.y;
+      });
+      fx += fw + gap; rowH = Math.max(rowH, fh);
+    });
+    update(ref(db, base), u).catch(denied);
+    closeCluster(); select(null); renderFrames(); renderNotes();
+    toast(`Grouped ${all.length} notes into ${clusters.length} clusters`, 'Undo', () => {
+      const back = {};
+      for (const [id, p] of Object.entries(before)) if (S.notes[id]) { Object.assign(S.notes[id], p); back[`notes/${id}/x`] = p.x; back[`notes/${id}/y`] = p.y; }
+      for (const fid of frameIds) { delete S.frames[fid]; back[`frames/${fid}`] = null; }
+      update(ref(db, base), back).catch(denied); renderFrames(); renderNotes();
+    }, 20000);
+  }
+  cl$('.cl-close').onclick = closeCluster;
+  cl$('#clCancel').onclick = closeCluster;
+  cl$('#clRun').onclick = runCluster;
+  cl$('#clRerun').onclick = () => clusterView('setup');
+  cl$('#clApply').onclick = applyClusters;
+  cl$('#clStop').onclick = () => { CL.busy = false; clusterView('setup'); };
+  cl$('#clKeyForm').onsubmit = (e) => {
+    e.preventDefault();
+    const v = cl$('#clKey').value.trim();
+    if (v.length < 20) { cl$('.cl-err').textContent = 'That doesn’t look like a Gemini API key.'; return; }
+    LS.set('ob:gemini', v); clusterView('setup');
+  };
+  cl$('#clForget').onclick = () => { LS.set('ob:gemini', ''); clusterView('key'); };
+  $('#cluster').addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') closeCluster(); });
+  $('#cluster').addEventListener('paste', (e) => e.stopPropagation());
+  $('#cluster').addEventListener('copy', (e) => e.stopPropagation());
 
   applyView(); renderChrome(); renderPresence();
   window.__board = { S, fit, createNote, addTemplate, select }; // handy for debugging

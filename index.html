@@ -128,6 +128,25 @@ input{font:inherit}
 #ntb .sw{width:18px;height:18px}
 
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;z-index:30;box-shadow:var(--shadow)}
+#toast{display:flex;align-items:center;gap:12px}
+.toast-btn{border:0;background:#fff;color:var(--ink);font-weight:650;border-radius:8px;padding:4px 10px}
+.cl-btn{color:var(--accent);font-weight:650}
+#cluster{position:fixed;inset:0;background:rgba(29,27,22,.35);display:grid;place-items:center;z-index:40;padding:16px}
+.cl-panel{position:relative;width:min(560px,100%);max-height:88vh;overflow:auto;padding:24px}
+.cl-panel h2{font-size:18px;margin:0 0 10px}
+.cl-panel p{margin:0 0 14px;color:var(--ink-2);line-height:1.5}
+.cl-close{position:absolute;right:10px;top:10px}
+.cl-small{font-size:13px;margin-top:12px!important}
+.cl-small a{color:var(--accent)}
+.cl-label{display:block;font-size:14px;font-weight:600;margin-bottom:4px}
+.cl-label select{margin-top:6px}
+.cl-row{border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:8px;background:#fff}
+.cl-head{display:flex;gap:8px;align-items:center}
+.cl-head .field{margin:0;padding:7px 10px;font-weight:600}
+.cl-prev{font-size:13px;color:var(--ink-3);margin-top:6px;line-height:1.4}
+.cl-panel .row{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
+.cl-spin::before{content:"";display:inline-block;width:14px;height:14px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;margin-right:8px;vertical-align:-2px;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
 #modal{position:fixed;inset:0;background:rgba(29,27,22,.35);display:grid;place-items:center;z-index:40;padding:16px}
 #modal .panel{padding:24px}
 #modal h2{font-size:18px;margin:0 0 14px}
@@ -229,6 +248,32 @@ input{font:inherit}
 </section>
 
 <div id="toast" hidden></div>
+<div id="cluster" hidden>
+  <div class="panel cl-panel">
+    <button class="ibtn cl-close" title="Close">✕</button>
+    <h2>✦ Cluster <span class="cl-count"></span> notes</h2>
+    <div class="cv-key">
+      <p>Clustering uses Google Gemini. Paste your Gemini API key once; it's saved only in this browser and never shared with participants or stored on the board.</p>
+      <form id="clKeyForm"><input class="field" id="clKey" type="password" placeholder="Gemini API key" autocomplete="off"><button class="btn primary block" type="submit">Save key</button></form>
+      <p class="cl-small">Get a free key at aistudio.google.com → Get API key. Create it in a separate project, not your Firebase project.</p>
+    </div>
+    <div class="cv-setup">
+      <p>Gemini reads the text of the selected notes (no names or votes) and groups similar ideas.</p>
+      <label class="cl-label">Number of clusters
+        <select id="clN" class="field"><option value="auto">Auto</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option></select>
+      </label>
+      <button class="btn primary block" id="clRun">Find clusters</button>
+      <p class="cl-small"><a href="#" id="clForget" onclick="return false">Use a different API key</a></p>
+    </div>
+    <div class="cv-busy"><p class="cl-spin">Analyzing notes…</p><button class="btn" id="clStop">Cancel</button></div>
+    <div class="cv-result">
+      <p>Rename clusters if you like, then apply. Each cluster becomes a section with its notes inside.</p>
+      <div class="cl-list"></div>
+      <div class="row"><button class="btn" id="clRerun">Try again</button><button class="btn" id="clCancel">Cancel</button><button class="btn primary" id="clApply">Apply</button></div>
+    </div>
+    <div class="err cl-err"></div>
+  </div>
+</div>
 <div id="modal" hidden><form class="panel" id="modalForm"><h2 id="modalTitle"></h2><input class="field" id="modalInput"><div class="row"><button type="button" class="btn" id="modalCancel">Cancel</button><button class="btn primary" type="submit">OK</button></div></form></div>
 
 <script src="firebase-config.js"></script>

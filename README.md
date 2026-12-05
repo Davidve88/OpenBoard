@@ -81,6 +81,8 @@ You can also use any static host (GitHub Pages, your own web space). Upload the 
 - **Start timer**: a countdown that everyone sees.
 - **Open/close voting**, set **votes per person** (e.g. 3 for dot voting), and **clear all votes**.
 - Rename the board by clicking its title.
+- **✦ Cluster** (AI): select 3 or more notes and click **✦ Cluster** in the selection toolbar. Google Gemini reads the note texts (no names or votes) and groups similar ideas. You can rename the clusters or try again, and **Apply** turns each cluster into a section with its notes inside. **Undo** in the message afterwards puts everything back.
+  - The first time, you paste a Gemini API key from **aistudio.google.com → Get API key**. Create it in a *separate* Google project, never in your Firebase project, because the Firebase key is public and would gain Gemini access. The key is saved only in your browser; remove it with **⋯ → Remove AI key**.
 - **Copy facilitator link**: gives another browser (or a co-facilitator) the same rights. Keep it private.
 
 Your recent boards are listed on the start page.
