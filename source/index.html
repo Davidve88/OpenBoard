@@ -143,6 +143,10 @@ input{font:inherit}
 .cl-row{border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:8px;background:#fff}
 .cl-head{display:flex;gap:8px;align-items:center}
 .cl-head .field{margin:0;padding:7px 10px;font-weight:600}
+.cl-sum{font-size:14px;color:var(--ink-2);margin-top:8px;line-height:1.4}
+.cl-opt{font-weight:400;color:var(--ink-3);font-size:12px}
+.cl-label .field{margin-top:6px;font-weight:400}
+textarea.field{resize:vertical;font:inherit}
 .cl-prev{font-size:13px;color:var(--ink-3);margin-top:6px;line-height:1.4}
 .cl-panel .row{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
 .cl-spin::before{content:"";display:inline-block;width:14px;height:14px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;margin-right:8px;vertical-align:-2px;animation:spin .8s linear infinite}
@@ -258,8 +262,21 @@ input{font:inherit}
       <p class="cl-small">Get a free key at aistudio.google.com → Get API key. Create it in a separate project, not your Firebase project.</p>
     </div>
     <div class="cv-setup">
-      <p>Gemini reads the text of the selected notes (no names or votes) and groups similar ideas.</p>
-      <label class="cl-label">Number of clusters
+      <p>Gemini reads the text of the selected notes (no names or votes) and groups them.</p>
+      <label class="cl-label">What were people answering? <span class="cl-opt">optional, helps a lot</span>
+        <input class="field" id="clQ" maxlength="300" placeholder="e.g. ¿Qué es Digital Mindset?">
+      </label>
+      <label class="cl-label">How to group
+        <select id="clMode" class="field">
+          <option value="themes">By themes: the different ideas in the notes</option>
+          <option value="duplicates">Duplicates: merge notes that say the same thing</option>
+          <option value="custom">Custom: my own instruction</option>
+        </select>
+      </label>
+      <label class="cl-label cl-custom" hidden>Your instruction
+        <textarea class="field" id="clCustom" rows="2" maxlength="500" placeholder="e.g. Separate positive and negative views"></textarea>
+      </label>
+      <label class="cl-label cl-nwrap">Number of clusters
         <select id="clN" class="field"><option value="auto">Auto</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option></select>
       </label>
       <button class="btn primary block" id="clRun">Find clusters</button>
@@ -269,6 +286,7 @@ input{font:inherit}
     <div class="cv-result">
       <p>Rename clusters if you like, then apply. Each cluster becomes a section with its notes inside.</p>
       <div class="cl-list"></div>
+      <p class="cl-small cl-skipped" hidden></p>
       <div class="row"><button class="btn" id="clRerun">Try again</button><button class="btn" id="clCancel">Cancel</button><button class="btn primary" id="clApply">Apply</button></div>
     </div>
     <div class="err cl-err"></div>

@@ -877,23 +877,44 @@ function openBoard(B, initialMeta, myName, isAdmin) {
   /* ---------- AI clustering (facilitator only, Gemini) ---------- */
   const GEMINI_MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.1-flash-lite', 'gemini-2.5-flash'];
   const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/models/';
-  const CL = { ids: [], result: null, busy: false };
+  const CL = { ids: [], result: null, busy: false, skipped: [] };
   const cl$ = (s) => $('#cluster ' + s);
 
+  function guessQuestion(ids) {
+    // the title of the section that holds most of the selected notes
+    const count = new Map();
+    for (const id of ids) {
+      const n = S.notes[id]; const cx = n.x + n.w / 2, cy = n.y + n.h / 2;
+      const hits = Object.entries(S.frames).filter(([, f]) => cx > f.x && cx < f.x + f.w && cy > f.y && cy < f.y + f.h);
+      hits.sort((a, b) => a[1].w * a[1].h - b[1].w * b[1].h); // innermost first
+      for (const [fid] of hits.slice(-1)) count.set(fid, (count.get(fid) || 0) + 1); // outermost = the question area
+    }
+    let best = null, n = 0;
+    for (const [fid, c] of count) if (c > n) { best = fid; n = c; }
+    return best && n >= ids.length / 2 ? (S.frames[best].title || '') : '';
+  }
   function openCluster() {
     if (!isAdmin) return;
     const ids = selIds().filter((i) => (S.notes[i].text || '').trim());
     if (ids.length < 3) return toast('Select at least 3 notes with text to cluster');
-    CL.ids = ids; CL.result = null;
+    CL.ids = ids; CL.result = null; CL.skipped = [];
+    cl$('#clQ').value = guessQuestion(ids);
     $('#cluster').hidden = false;
     clusterView(LS.get('ob:gemini') ? 'setup' : 'key');
   }
   function closeCluster() { $('#cluster').hidden = true; CL.busy = false; }
+  function syncMode() {
+    const m = cl$('#clMode').value;
+    cl$('.cl-custom').hidden = m !== 'custom';
+    cl$('.cl-nwrap').hidden = m === 'duplicates';
+  }
+  cl$('#clMode').onchange = syncMode;
   function clusterView(v, msg = '') {
     ['key', 'setup', 'busy', 'result'].forEach((k) => { cl$('.cv-' + k).hidden = k !== v; });
     cl$('.cl-err').textContent = msg;
     cl$('.cl-count').textContent = CL.ids.length;
     if (v === 'key') { cl$('#clKey').value = ''; setTimeout(() => cl$('#clKey').focus()); }
+    if (v === 'setup') syncMode();
     if (v === 'result') renderClusterResult();
   }
   async function askGemini(prompt) {
@@ -924,25 +945,47 @@ function openBoard(B, initialMeta, myName, isAdmin) {
     }
     throw new Error('Gemini could not run the clustering. ' + (/quota|RESOURCE_EXHAUSTED|rate/i.test(lastErr) ? 'The free limit is used up for now; try again in a minute.' : lastErr));
   }
+  function buildPrompt() {
+    const mode = cl$('#clMode').value;
+    const k = cl$('#clN').value;
+    const question = cl$('#clQ').value.trim().slice(0, 300);
+    const custom = cl$('#clCustom').value.trim().slice(0, 500);
+    const list = CL.ids.map((id, i) => `n${i + 1}: ${S.notes[id].text.trim().replace(/\s+/g, ' ').slice(0, 400)}`).join('\n');
+    const L = ['You are helping a workshop facilitator organize sticky notes from a brainstorm.'];
+    if (question) {
+      L.push(`Every note was written in response to this question or topic: "${question}".`,
+        'All notes answer it, so never group them by that fact and never name a cluster after the question itself (for example "Definitions" or "Answers").',
+        'If a note only restates the question or is a heading, put its id in "skip" instead of a cluster.');
+    }
+    if (mode === 'duplicates') {
+      L.push('Task: find notes that say practically the same thing (duplicates or near-duplicates, even if worded differently or in different languages).',
+        'Each group of duplicates becomes one cluster, named after the shared idea.',
+        'Put all notes that have no duplicate together in one cluster whose name means "Unique ideas" in the language of the notes.');
+    } else {
+      L.push('Task: group the notes by the distinct ideas or themes inside them, based on meaning, not on shared words.',
+        k === 'auto' ? 'Choose the number of clusters that best separates the ideas, between 2 and 8.' : `Make exactly ${k} clusters.`,
+        'Rules:',
+        '- Avoid generic names that would fit almost every note (such as "Definitions", "Ideas", "Tools", "General").',
+        '- Prefer names that capture the idea itself (for example "Technology as an opportunity" rather than "Technology").',
+        '- Avoid one very large cluster: if more than about 40% of the notes land in one cluster, split it by the different ideas inside it, unless they truly say the same thing.',
+        '- A note that contradicts the others or reflects a misconception belongs in its own cluster named for what it says, not in "Other".',
+        '- Use a cluster named "Other" only for notes that fit nowhere.');
+    }
+    if (mode === 'custom' && custom) L.push(`The facilitator's instruction for how to group, which takes priority over the rules above: ${custom}`);
+    L.push('Write cluster names (1 to 5 words) and summaries in the same language as most of the notes.',
+      'For each cluster, add a one-sentence summary of what unites its notes.',
+      'Every note id appears exactly once, either in one cluster or in "skip".',
+      'Answer with JSON only, no other text, in this exact shape:',
+      '{"clusters":[{"name":"Cluster name","summary":"One sentence.","notes":["n1","n4"]}],"skip":[]}',
+      '', 'Notes:', list);
+    return L.join('\n');
+  }
   async function runCluster() {
     if (CL.busy) return;
+    if (cl$('#clMode').value === 'custom' && !cl$('#clCustom').value.trim()) { cl$('.cl-err').textContent = 'Write how you want the notes grouped, or choose another option.'; return; }
     CL.busy = true; clusterView('busy');
-    const k = cl$('#clN').value;
-    const list = CL.ids.map((id, i) => `n${i + 1}: ${S.notes[id].text.trim().replace(/\s+/g, ' ').slice(0, 400)}`).join('\n');
-    const prompt = [
-      'You are helping a workshop facilitator organize brainstorming sticky notes.',
-      'Group the notes below into clusters of similar ideas, based on meaning, not on shared words.',
-      k === 'auto' ? 'Choose the number of clusters that fits best, between 2 and 8.' : `Make exactly ${k} clusters.`,
-      'Every note id must appear in exactly one cluster. A note that fits nowhere goes into a cluster named "Other".',
-      'Give each cluster a short, clear name (1 to 4 words) in the same language as most of the notes.',
-      'Answer with JSON only, no other text, in this exact shape:',
-      '{"clusters":[{"name":"Cluster name","notes":["n1","n4"]}]}',
-      '',
-      'Notes:',
-      list,
-    ].join('\n');
     try {
-      const raw = await askGemini(prompt);
+      const raw = await askGemini(buildPrompt());
       if (!CL.busy) return;
       CL.result = parseClusters(raw);
       CL.busy = false; clusterView('result');
@@ -957,15 +1000,17 @@ function openBoard(B, initialMeta, myName, isAdmin) {
     let data; try { data = JSON.parse(m ? m[0] : raw); } catch { throw new Error('Gemini answered in an unexpected format. Please try again.'); }
     const byKey = new Map(CL.ids.map((id, i) => ['n' + (i + 1), id]));
     const used = new Set(); const out = [];
+    CL.skipped = [];
+    for (const k of data.skip || []) { const id = byKey.get(String(k).trim()); if (id && !used.has(id)) { used.add(id); CL.skipped.push(id); } }
     for (const c of data.clusters || []) {
       const notes = [];
       for (const k of c.notes || []) { const id = byKey.get(String(k).trim()); if (id && !used.has(id)) { used.add(id); notes.push(id); } }
-      if (notes.length) out.push({ name: String(c.name || 'Cluster').trim().slice(0, 60) || 'Cluster', notes });
+      if (notes.length) out.push({ name: String(c.name || 'Cluster').trim().slice(0, 60) || 'Cluster', summary: String(c.summary || '').trim().slice(0, 240), notes });
     }
     const missing = CL.ids.filter((id) => !used.has(id));
     if (missing.length) {
-      const other = out.find((c) => /^other$/i.test(c.name));
-      other ? other.notes.push(...missing) : out.push({ name: 'Other', notes: missing });
+      const other = out.find((c) => /^(other|otros?|andere|sonstiges)$/i.test(c.name));
+      other ? other.notes.push(...missing) : out.push({ name: 'Other', summary: '', notes: missing });
     }
     if (!out.length) throw new Error('Gemini returned no clusters. Please try again.');
     return out;
@@ -977,9 +1022,14 @@ function openBoard(B, initialMeta, myName, isAdmin) {
       const name = h('input', 'field cl-name'); name.value = c.name; name.maxLength = 60;
       name.oninput = () => { CL.result[i].name = name.value; };
       const head = h('div', 'cl-head'); head.append(name, h('span', 'chip', c.notes.length + (c.notes.length === 1 ? ' note' : ' notes')));
-      const prev = h('div', 'cl-prev', c.notes.slice(0, 3).map((id) => '“' + (S.notes[id]?.text || '').trim().slice(0, 50) + '”').join('  ·  ') + (c.notes.length > 3 ? '  …' : ''));
-      row.append(head, prev); box.append(row);
+      row.append(head);
+      if (c.summary) row.append(h('div', 'cl-sum', c.summary));
+      row.append(h('div', 'cl-prev', c.notes.slice(0, 3).map((id) => '“' + (S.notes[id]?.text || '').trim().slice(0, 50) + '”').join('  ·  ') + (c.notes.length > 3 ? '  …' : '')));
+      box.append(row);
     });
+    const sk = cl$('.cl-skipped');
+    sk.hidden = !CL.skipped.length;
+    sk.textContent = CL.skipped.length ? `Left in place (restates the question): ${CL.skipped.map((id) => '“' + (S.notes[id]?.text || '').trim().slice(0, 40) + '”').join(', ')}` : '';
   }
   function applyClusters() {
     const clusters = CL.result.map((c) => ({ ...c, notes: c.notes.filter((id) => S.notes[id]) })).filter((c) => c.notes.length);
