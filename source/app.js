@@ -130,7 +130,13 @@ function openBoard(B, initialMeta, myName, isAdmin) {
   let view = { x: 0, y: 0, z: 1 };
   try { const v = JSON.parse(LS.get('ob:view:' + B)); if (v && isFinite(v.z)) view = v; } catch {}
   let defaultColor = LS.get('ob:color') || 'yellow';
-  let sel = null; // {kind, id}
+  let sel = null; // {kind:'notes', ids:Set} | {kind:'frames', id}
+  let tool = 'pointer', spaceHeld = false;
+  const handMode = () => tool === 'hand' || spaceHeld;
+  const isSel = (kind, id) => !!sel && sel.kind === kind && (kind === 'notes' ? sel.ids.has(id) : sel.id === id);
+  const selIds = () => (sel?.kind === 'notes' ? [...sel.ids].filter((i) => S.notes[i]) : []);
+  const single = () => { const ids = selIds(); return ids.length === 1 ? ids[0] : null; };
+  let lastPointer = null; // world coords of the mouse, for paste
   let editing = null; // note id
   const active = new Set(); // keys "notes/id" being dragged locally
   let firstNotes = true;
@@ -229,20 +235,25 @@ function openBoard(B, initialMeta, myName, isAdmin) {
     el.append(tx, foot, rs);
     vb.addEventListener('pointerdown', (e) => e.stopPropagation());
     vb.addEventListener('click', (e) => { e.stopPropagation(); toggleVote(id); });
-    rs.addEventListener('pointerdown', (e) => { if (!canEdit('notes', id)) return; e.stopPropagation(); select('notes', id); startResize(e, 'notes', id, 120, 100); });
+    rs.addEventListener('pointerdown', (e) => { if (handMode() || e.button !== 0 || !canEdit('notes', id)) return; e.stopPropagation(); select('notes', id); startResize(e, 'notes', id, 120, 100); });
     el.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 || editing === id) return;
-      const wasSelected = sel?.kind === 'notes' && sel.id === id;
-      e.stopPropagation(); select('notes', id);
+      if (e.button !== 0 || editing === id || handMode()) return;
+      e.stopPropagation();
+      if (e.shiftKey) { select('notes', id, true); return; }
+      const wasOnlySelected = single() === id;
+      if (!isSel('notes', id)) select('notes', id);
       if (readOnly()) return;
-      const n = S.notes[id]; if (!n) return;
-      n.z = now(); update(R('notes/' + id), { z: n.z }).catch(denied);
-      startDrag(e, [{ kind: 'notes', id }], (ev) => {
-        if (wasSelected && canEdit('notes', id) && !ev.target.closest('.vote, .resize')) startEdit(id, { x: ev.clientX, y: ev.clientY });
+      const ids = selIds();
+      const u = {}; let z = now();
+      for (const i of ids) { S.notes[i].z = z++; u[`notes/${i}/z`] = S.notes[i].z; }
+      update(ref(db, base), u).catch(denied);
+      startDrag(e, ids.map((i) => ({ kind: 'notes', id: i })), (ev) => {
+        if (ids.length > 1) { select('notes', id); return; }
+        if (wasOnlySelected && canEdit('notes', id) && !ev.target.closest('.vote, .resize')) startEdit(id, { x: ev.clientX, y: ev.clientY });
       });
     });
     el.addEventListener('dblclick', (e) => {
-      e.stopPropagation(); if (readOnly() || e.target.closest('.vote, .resize')) return;
+      e.stopPropagation(); if (readOnly() || handMode() || e.target.closest('.vote, .resize')) return;
       if (!canEdit('notes', id)) return notYours();
       if (editing !== id) startEdit(id, { x: e.clientX, y: e.clientY });
       selectWordAt(e.clientX, e.clientY);
@@ -271,11 +282,11 @@ function openBoard(B, initialMeta, myName, isAdmin) {
       vb.classList.toggle('on', !!(S.votes[id] && S.votes[id][uid]));
       vb.classList.toggle('zero', c === 0);
       vb.hidden = !!S.meta.votingOff && c === 0;
-      el.classList.toggle('sel', sel?.kind === 'notes' && sel.id === id);
+      el.classList.toggle('sel', isSel('notes', id));
       el.classList.toggle('dragging', active.has('notes/' + id));
       el.classList.toggle('locked', !canEdit('notes', id));
     }
-    for (const [id, el] of noteEls) if (!S.notes[id]) { el.remove(); noteEls.delete(id); if (sel?.id === id) select(null); }
+    for (const [id, el] of noteEls) if (!S.notes[id]) { el.remove(); noteEls.delete(id); if (sel?.kind === 'notes' && sel.ids.delete(id) && !sel.ids.size) sel = null; }
     placeToolbar();
   }
 
@@ -289,7 +300,7 @@ function openBoard(B, initialMeta, myName, isAdmin) {
     const rs = h('div', 'resize');
     el.append(head, rs);
     head.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 || t.isContentEditable) return;
+      if (e.button !== 0 || t.isContentEditable || handMode()) return;
       e.stopPropagation(); select('frames', id);
       if (readOnly()) return;
       const f = S.frames[id];
@@ -297,7 +308,7 @@ function openBoard(B, initialMeta, myName, isAdmin) {
       startDrag(e, [{ kind: 'frames', id }, ...inside]);
     });
     head.addEventListener('dblclick', (e) => {
-      e.stopPropagation(); if (readOnly()) return;
+      e.stopPropagation(); if (readOnly() || handMode()) return;
       t.contentEditable = 'true'; t.focus(); document.getSelection().selectAllChildren(t);
     });
     t.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); t.blur(); } });
@@ -307,7 +318,7 @@ function openBoard(B, initialMeta, myName, isAdmin) {
       if (S.frames[id] && v !== S.frames[id].title) { S.frames[id].title = v; update(R('frames/' + id), { title: v }).catch(denied); }
       t.textContent = v;
     });
-    rs.addEventListener('pointerdown', (e) => { if (readOnly()) return; e.stopPropagation(); select('frames', id); startResize(e, 'frames', id, 240, 160); });
+    rs.addEventListener('pointerdown', (e) => { if (readOnly() || handMode() || e.button !== 0) return; e.stopPropagation(); select('frames', id); startResize(e, 'frames', id, 240, 160); });
     $('#frames').append(el); frameEls.set(id, el);
     return el;
   }
@@ -318,9 +329,9 @@ function openBoard(B, initialMeta, myName, isAdmin) {
       el.style.background = FRAME_COLORS[f.color] || FRAME_COLORS.sand;
       const t = el.querySelector('.ftitle');
       if (!t.isContentEditable) t.textContent = f.title || 'Section';
-      el.classList.toggle('sel', sel?.kind === 'frames' && sel.id === id);
+      el.classList.toggle('sel', isSel('frames', id));
     }
-    for (const [id, el] of frameEls) if (!S.frames[id]) { el.remove(); frameEls.delete(id); if (sel?.id === id) select(null); }
+    for (const [id, el] of frameEls) if (!S.frames[id]) { el.remove(); frameEls.delete(id); if (isSel('frames', id)) sel = null; }
     placeToolbar();
   }
 
@@ -407,44 +418,64 @@ function openBoard(B, initialMeta, myName, isAdmin) {
     const box = $('#defaultColors'); box.textContent = '';
     for (const [k, c] of Object.entries(NOTE_COLORS)) {
       const b = h('button', 'sw' + (k === defaultColor ? ' on' : '')); b.style.background = c; b.title = k;
-      b.onclick = () => { defaultColor = k; LS.set('ob:color', k); renderSwatches(); if (sel?.kind === 'notes' && canEdit('notes', sel.id)) recolor(sel.id, k); };
+      b.onclick = () => { defaultColor = k; LS.set('ob:color', k); renderSwatches(); if (selIds().length) recolorMany(selIds(), k); };
       box.append(b);
     }
   }
   renderSwatches();
 
   /* ---------- selection toolbar ---------- */
-  function select(kind, id) {
-    sel = kind ? { kind, id } : null;
-    noteEls.forEach((el, k) => el.classList.toggle('sel', sel?.kind === 'notes' && sel.id === k));
-    frameEls.forEach((el, k) => el.classList.toggle('sel', sel?.kind === 'frames' && sel.id === k));
+  function select(kind, id, toggle = false) {
+    if (!kind) sel = null;
+    else if (kind === 'notes') {
+      if (toggle && sel?.kind === 'notes') { const ids = new Set(sel.ids); ids.has(id) ? ids.delete(id) : ids.add(id); sel = ids.size ? { kind, ids } : null; }
+      else sel = { kind, ids: new Set([id]) };
+    } else sel = { kind, id };
+    refreshSel();
+  }
+  function selectNotes(ids) { sel = ids.length ? { kind: 'notes', ids: new Set(ids) } : null; refreshSel(); }
+  function refreshSel() {
+    noteEls.forEach((el, k) => el.classList.toggle('sel', isSel('notes', k)));
+    frameEls.forEach((el, k) => el.classList.toggle('sel', isSel('frames', k)));
     buildToolbar();
   }
   function buildToolbar() {
     const tb = $('#ntb'); tb.textContent = '';
     if (!sel || readOnly() || editing) { tb.hidden = true; return; }
-    const mine = canEdit(sel.kind, sel.id);
-    const palette = !mine ? {} : sel.kind === 'notes' ? NOTE_COLORS : FRAME_COLORS;
-    const cur = S[sel.kind][sel.id]?.color;
-    for (const [k, c] of Object.entries(palette)) {
-      const b = h('button', 'sw' + (k === cur ? ' on' : '')); b.style.background = c; b.title = k;
-      b.onclick = () => (sel.kind === 'notes' ? recolor(sel.id, k) : (S.frames[sel.id].color = k, update(R('frames/' + sel.id), { color: k }).catch(denied), renderFrames(), buildToolbar()));
-      tb.append(b);
+    if (sel.kind === 'frames') {
+      for (const [k, c] of Object.entries(FRAME_COLORS)) {
+        const b = h('button', 'sw' + (k === S.frames[sel.id]?.color ? ' on' : '')); b.style.background = c; b.title = k;
+        b.onclick = () => { S.frames[sel.id].color = k; update(R('frames/' + sel.id), { color: k }).catch(denied); renderFrames(); buildToolbar(); };
+        tb.append(b);
+      }
+      tb.append(h('div', 'sep'));
+      const del = h('button', 'ibtn', '🗑'); del.title = 'Delete (Del)'; del.onclick = deleteSelected; tb.append(del);
+      tb.hidden = false; placeToolbar(); return;
     }
-    if (mine) tb.append(h('div', 'sep'));
-    else { const who = h('span', 'chip', 'by ' + (S.notes[sel.id]?.author || 'someone')); who.style.fontWeight = '500'; tb.append(who); }
-    if (sel.kind === 'notes') { const d = h('button', 'ibtn', '⧉'); d.title = 'Duplicate'; d.onclick = () => duplicate(sel.id); tb.append(d); }
-    if (mine) { const del = h('button', 'ibtn', '🗑'); del.title = 'Delete (Del)'; del.onclick = deleteSelected; tb.append(del); }
+    const ids = selIds(); if (!ids.length) { tb.hidden = true; return; }
+    const mine = ids.filter((i) => canEdit('notes', i));
+    if (ids.length > 1) { const c = h('span', 'chip', ids.length + ' notes'); c.style.fontWeight = '500'; tb.append(c); }
+    if (mine.length) {
+      const cur = ids.length === 1 ? S.notes[ids[0]].color : null;
+      for (const [k, c] of Object.entries(NOTE_COLORS)) {
+        const b = h('button', 'sw' + (k === cur ? ' on' : '')); b.style.background = c; b.title = k;
+        b.onclick = () => recolorMany(ids, k); tb.append(b);
+      }
+      tb.append(h('div', 'sep'));
+    } else if (ids.length === 1) { const who = h('span', 'chip', 'by ' + (S.notes[ids[0]].author || 'someone')); who.style.fontWeight = '500'; tb.append(who); }
+    const d = h('button', 'ibtn', '⧉'); d.title = 'Duplicate (Ctrl/⌘ + D)'; d.onclick = duplicateSelected; tb.append(d);
+    if (mine.length) { const del = h('button', 'ibtn', '🗑'); del.title = 'Delete (Del)'; del.onclick = deleteSelected; tb.append(del); }
     tb.hidden = false; placeToolbar();
   }
   function placeToolbar() {
     const tb = $('#ntb');
     if (!sel || tb.hidden) return;
-    const el = (sel.kind === 'notes' ? noteEls : frameEls).get(sel.id);
-    if (!el) { tb.hidden = true; return; }
-    const r = el.getBoundingClientRect();
-    const top = sel.kind === 'frames' ? r.top - 40 * view.z : r.top;
-    tb.style.left = (r.left + r.width / 2) + 'px'; tb.style.top = Math.max(110, top - 8) + 'px';
+    const els = sel.kind === 'notes' ? selIds().map((i) => noteEls.get(i)).filter(Boolean) : [frameEls.get(sel.id)].filter(Boolean);
+    if (!els.length) { tb.hidden = true; return; }
+    let l = Infinity, r = -Infinity, t = Infinity;
+    for (const el of els) { const b = el.getBoundingClientRect(); l = Math.min(l, b.left); r = Math.max(r, b.right); t = Math.min(t, b.top); }
+    if (sel.kind === 'frames') t -= 40 * view.z;
+    tb.style.left = ((l + r) / 2) + 'px'; tb.style.top = Math.max(110, t - 8) + 'px';
   }
 
   /* ---------- actions ---------- */
@@ -452,31 +483,92 @@ function openBoard(B, initialMeta, myName, isAdmin) {
     console.warn(e);
     if (/permission/i.test(String(e && (e.code || e.message)))) toast(S.meta.locked ? 'The board is locked by the facilitator' : 'Not allowed');
   }
-  function createNote(x, y, extra = {}) {
+  function createNote(x, y) {
     if (readOnly()) return;
     const id = push(R('notes')).key;
-    const n = { x: Math.round(x - 100), y: Math.round(y - 100), w: 200, h: 200, text: '', color: defaultColor, author: me.name, authorUid: uid, z: now(), ...extra };
+    const n = { x: Math.round(x - 100), y: Math.round(y - 100), w: 200, h: 200, text: '', color: defaultColor, author: me.name, authorUid: uid, z: now() };
     S.notes[id] = n;
     set(R('notes/' + id), n).catch(denied);
     renderNotes(); select('notes', id);
-    if (!extra.text) startEdit(id);
+    startEdit(id);
     return id;
   }
-  function duplicate(id) {
-    const n = S.notes[id]; if (!n) return;
-    createNote(n.x + 130, n.y + 130, { text: n.text, color: n.color, w: n.w, h: n.h });
+  function recolorMany(ids, k) {
+    const mine = ids.filter((i) => S.notes[i] && canEdit('notes', i));
+    if (!mine.length) return notYours();
+    const u = {}; for (const i of mine) { S.notes[i].color = k; u[`notes/${i}/color`] = k; }
+    update(ref(db, base), u).catch(denied); renderNotes(); buildToolbar();
+    if (mine.length < ids.length) toast(`Changed ${mine.length} of ${ids.length}: the others belong to other people`);
   }
-  function recolor(id, k) { if (!S.notes[id]) return; S.notes[id].color = k; update(R('notes/' + id), { color: k }).catch(denied); renderNotes(); buildToolbar(); }
   function deleteSelected() {
     if (!sel || readOnly()) return;
-    if (!canEdit(sel.kind, sel.id)) return notYours();
-    const { kind, id } = sel; select(null);
-    delete S[kind][id];
-    const u = { [`${kind}/${id}`]: null };
-    if (kind === 'notes') u[`votes/${id}`] = null;
-    update(ref(db, base), u).catch(denied);
-    kind === 'notes' ? renderNotes() : renderFrames();
+    if (sel.kind === 'frames') {
+      const id = sel.id; select(null); delete S.frames[id];
+      update(ref(db, base), { [`frames/${id}`]: null }).catch(denied); renderFrames(); return;
+    }
+    const ids = selIds(); const mine = ids.filter((i) => canEdit('notes', i));
+    if (!mine.length) return notYours();
+    const u = {}; for (const i of mine) { delete S.notes[i]; u[`notes/${i}`] = null; u[`votes/${i}`] = null; }
+    const rest = ids.filter((i) => !mine.includes(i));
+    selectNotes(rest);
+    update(ref(db, base), u).catch(denied); renderNotes();
+    if (rest.length) toast(`Deleted ${mine.length}. ${rest.length} belong to other people and were kept.`);
   }
+
+  /* ---------- copy & paste ---------- */
+  const noteText = (ids) => ids.map((i) => (S.notes[i].text || '').trim()).filter(Boolean).join('\n\n');
+  function clipFrom(ids) {
+    const ns = ids.map((i) => S.notes[i]).filter(Boolean);
+    const x0 = Math.min(...ns.map((n) => n.x)), y0 = Math.min(...ns.map((n) => n.y));
+    return { text: noteText(ids), notes: ns.map((n) => ({ dx: n.x - x0, dy: n.y - y0, w: n.w, h: n.h, text: n.text || '', color: n.color })) };
+  }
+  function pasteNotes(list, at) {
+    if (readOnly()) { toast('The board is locked by the facilitator'); return; }
+    if (!list.length) return;
+    const u = {}; const ids = []; let z = now();
+    for (const c of list.slice(0, 200)) {
+      const id = push(R('notes')).key;
+      const n = { x: Math.round(at.x + c.dx), y: Math.round(at.y + c.dy), w: clamp(c.w || 200, 50, 4000), h: clamp(c.h || 200, 50, 4000), text: String(c.text || '').slice(0, 1000), color: NOTE_COLORS[c.color] ? c.color : defaultColor, author: me.name, authorUid: uid, z: z++ };
+      S.notes[id] = n; u[`notes/${id}`] = n; ids.push(id);
+    }
+    update(ref(db, base), u).catch(denied);
+    renderNotes(); selectNotes(ids);
+  }
+  let pasteSpot = null, pasteCount = 0;
+  function pasteOrigin(clip) {
+    const p = lastPointer || viewCenter();
+    const w = Math.max(...clip.notes.map((n) => n.dx + n.w)), hh = Math.max(...clip.notes.map((n) => n.dy + n.h));
+    const key = Math.round(p.x) + ',' + Math.round(p.y);
+    pasteCount = pasteSpot === key ? pasteCount + 1 : 0; pasteSpot = key;
+    return { x: p.x - w / 2 + pasteCount * 30, y: p.y - hh / 2 + pasteCount * 30 };
+  }
+  function duplicateSelected() {
+    const ids = selIds(); if (!ids.length) return;
+    const clip = clipFrom(ids);
+    const x0 = Math.min(...ids.map((i) => S.notes[i].x)), y0 = Math.min(...ids.map((i) => S.notes[i].y));
+    pasteNotes(clip.notes, { x: x0 + 40, y: y0 + 40 });
+  }
+  const typing = (e) => editing || (e.target && e.target.closest && e.target.closest('input, textarea, [contenteditable=true]')) || !$('#modal').hidden;
+  document.addEventListener('copy', (e) => {
+    if (typing(e) || !selIds().length) return;
+    const clip = clipFrom(selIds());
+    e.preventDefault();
+    e.clipboardData.setData('text/plain', clip.text || ' ');
+    LS.set('ob:clip', JSON.stringify(clip));
+    toast(clip.notes.length === 1 ? 'Note copied' : clip.notes.length + ' notes copied');
+  });
+  document.addEventListener('paste', (e) => {
+    if (typing(e)) return;
+    e.preventDefault();
+    const text = e.clipboardData.getData('text/plain') || '';
+    let clip = null; try { clip = JSON.parse(LS.get('ob:clip') || 'null'); } catch {}
+    if (clip && clip.notes?.length && (clip.text || ' ') === (text || ' ')) return pasteNotes(clip.notes, pasteOrigin(clip));
+    const lines = text.split(/\r?\n/).map((l) => l.replace(/^\s*(?:[-*•–]|\d+[.)])\s+/, '').trim()).filter(Boolean).slice(0, 50);
+    if (!lines.length) return;
+    const cols = Math.min(5, Math.ceil(Math.sqrt(lines.length)));
+    const list = lines.map((t, i) => ({ dx: (i % cols) * 220, dy: Math.floor(i / cols) * 220, w: 200, h: 200, text: t, color: defaultColor }));
+    pasteNotes(list, pasteOrigin({ notes: list }));
+  });
   function addFrame(x, y, w, hh, title, color = 'sand') {
     const id = push(R('frames')).key;
     const f = { x: Math.round(x), y: Math.round(y), w, h: hh, title, color };
@@ -589,8 +681,10 @@ function openBoard(B, initialMeta, myName, isAdmin) {
       pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), z: view.z };
       return;
     }
-    if (e.target.closest('.note, .fhead')) return;
-    select(null);
+    const pan = handMode() || e.button === 1 || e.pointerType === 'touch';
+    if (!pan && (e.button !== 0 || e.target.closest('.note, .fhead, .frame .resize'))) return;
+    if (!pan) return startMarquee(e);
+    e.preventDefault();
     const sx = e.clientX, sy = e.clientY, vx = view.x, vy = view.y;
     vp.classList.add('panning');
     const move = (ev) => {
@@ -600,6 +694,29 @@ function openBoard(B, initialMeta, myName, isAdmin) {
     const up = () => { vp.classList.remove('panning'); removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); };
     addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
   });
+  function startMarquee(e) {
+    const base0 = e.shiftKey ? selIds() : [];
+    if (!e.shiftKey) select(null);
+    const box = $('#marquee'); const sx = e.clientX, sy = e.clientY; let shown = false;
+    const move = (ev) => {
+      const x1 = Math.min(sx, ev.clientX), y1 = Math.min(sy, ev.clientY), x2 = Math.max(sx, ev.clientX), y2 = Math.max(sy, ev.clientY);
+      if (!shown && x2 - x1 + y2 - y1 < 4) return;
+      shown = true; box.hidden = false;
+      Object.assign(box.style, { left: x1 + 'px', top: y1 + 'px', width: x2 - x1 + 'px', height: y2 - y1 + 'px' });
+      const a = toWorld(x1, y1), b = toWorld(x2, y2);
+      const hit = Object.entries(S.notes).filter(([, n]) => n.x < b.x && n.x + n.w > a.x && n.y < b.y && n.y + n.h > a.y).map(([id]) => id);
+      sel = { kind: 'notes', ids: new Set([...base0, ...hit]) };
+      noteEls.forEach((el, k) => el.classList.toggle('sel', sel.ids.has(k)));
+      frameEls.forEach((el) => el.classList.remove('sel'));
+    };
+    const up = () => {
+      removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
+      box.hidden = true;
+      if (sel?.kind === 'notes' && !sel.ids.size) sel = null;
+      refreshSel();
+    };
+    addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+  }
   vp.addEventListener('pointermove', (e) => {
     if (touches.has(e.pointerId)) {
       touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -608,7 +725,7 @@ function openBoard(B, initialMeta, myName, isAdmin) {
         zoomAt((a.x + b.x) / 2, (a.y + b.y) / 2, pinch.z * Math.hypot(a.x - b.x, a.y - b.y) / pinch.d);
       }
     }
-    if (e.pointerType !== 'touch') { const p = toWorld(e.clientX, e.clientY); sendCursor(p.x, p.y); }
+    if (e.pointerType !== 'touch') { const p = toWorld(e.clientX, e.clientY); lastPointer = p; sendCursor(p.x, p.y); }
   });
   const endTouch = (e) => { touches.delete(e.pointerId); if (touches.size < 2) pinch = null; };
   vp.addEventListener('pointerup', endTouch); vp.addEventListener('pointercancel', endTouch);
@@ -619,19 +736,35 @@ function openBoard(B, initialMeta, myName, isAdmin) {
     else { view.x -= e.deltaX; view.y -= e.deltaY; applyView(); }
   }, { passive: false });
   vp.addEventListener('dblclick', (e) => {
-    if (e.target.closest('.note, .fhead')) return;
+    if (handMode() || e.target.closest('.note, .fhead')) return;
     const p = toWorld(e.clientX, e.clientY); createNote(p.x, p.y);
   });
   addEventListener('resize', placeToolbar);
 
+  function setTool(t) {
+    tool = t;
+    $('#toolPointer').classList.toggle('on', t === 'pointer'); $('#toolHand').classList.toggle('on', t === 'hand');
+    vp.classList.toggle('hand', handMode());
+  }
+  $('#toolPointer').onclick = () => setTool('pointer');
+  $('#toolHand').onclick = () => setTool('hand');
+  addEventListener('keyup', (e) => { if (e.key === ' ' && spaceHeld) { spaceHeld = false; setTool(tool); } });
+  addEventListener('blur', () => { if (spaceHeld) { spaceHeld = false; setTool(tool); } });
   addEventListener('keydown', (e) => {
-    if (editing || e.target.closest('input, [contenteditable=true]') || !$('#modal').hidden) return;
+    if (typing(e)) return;
+    const mod = e.metaKey || e.ctrlKey;
+    if (e.key === ' ') { e.preventDefault(); if (!spaceHeld) { spaceHeld = true; setTool(tool); } return; }
     if ((e.key === 'Delete' || e.key === 'Backspace') && sel) { e.preventDefault(); deleteSelected(); }
     else if (e.key === 'Escape') { select(null); $('#menu').hidden = true; }
-    else if ((e.key === 'n' || e.key === 'N') && !e.metaKey && !e.ctrlKey) { e.preventDefault(); const c = viewCenter(); createNote(c.x + (Math.random() - 0.5) * 60, c.y + (Math.random() - 0.5) * 60); }
-    else if (e.key === 'Enter' && sel?.kind === 'notes' && canEdit('notes', sel.id)) { e.preventDefault(); startEdit(sel.id); }
-    else if ((e.key === '+' || e.key === '=') && !e.metaKey && !e.ctrlKey) zoomCenter(1.25);
-    else if (e.key === '-' && !e.metaKey && !e.ctrlKey) zoomCenter(0.8);
+    else if (mod && (e.key === 'a' || e.key === 'A')) { e.preventDefault(); selectNotes(Object.keys(S.notes)); }
+    else if (mod && (e.key === 'd' || e.key === 'D')) { e.preventDefault(); duplicateSelected(); }
+    else if (mod) return;
+    else if (e.key === 'v' || e.key === 'V') setTool('pointer');
+    else if (e.key === 'h' || e.key === 'H') setTool('hand');
+    else if (e.key === 'n' || e.key === 'N') { e.preventDefault(); const c = viewCenter(); createNote(c.x + (Math.random() - 0.5) * 60, c.y + (Math.random() - 0.5) * 60); }
+    else if (e.key === 'Enter' && single() && canEdit('notes', single())) { e.preventDefault(); startEdit(single()); }
+    else if (e.key === '+' || e.key === '=') zoomCenter(1.25);
+    else if (e.key === '-') zoomCenter(0.8);
   });
 
   /* ---------- toolbar buttons ---------- */
