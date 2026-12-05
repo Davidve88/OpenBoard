@@ -419,14 +419,23 @@ function openBoard(B, initialMeta, myName, isAdmin) {
 
   // default color swatches
   function renderSwatches() {
-    const box = $('#defaultColors'); box.textContent = '';
-    for (const [k, c] of Object.entries(NOTE_COLORS)) {
-      const b = h('button', 'sw' + (k === defaultColor ? ' on' : '')); b.style.background = c; b.title = k;
-      b.onclick = () => { defaultColor = k; LS.set('ob:color', k); renderSwatches(); if (selIds().length) recolorMany(selIds(), k); };
-      box.append(b);
+    for (const box of [$('#defaultColors'), $('#palettePop')]) {
+      box.textContent = '';
+      for (const [k, c] of Object.entries(NOTE_COLORS)) {
+        const b = h('button', 'sw' + (k === defaultColor ? ' on' : '')); b.style.background = c; b.title = k;
+        b.onclick = () => { defaultColor = k; LS.set('ob:color', k); $('#palettePop').hidden = true; renderSwatches(); if (selIds().length) recolorMany(selIds(), k); };
+        box.append(b);
+      }
     }
+    $('#colorBtn').style.background = NOTE_COLORS[defaultColor] || NOTE_COLORS.yellow;
   }
   renderSwatches();
+  $('#colorBtn').onclick = (e) => {
+    e.stopPropagation();
+    const pop = $('#palettePop'); pop.hidden = !pop.hidden;
+    if (!pop.hidden) { const r = $('#colorBtn').getBoundingClientRect(); pop.style.left = clamp(r.left + r.width / 2 - pop.offsetWidth / 2, 8, innerWidth - pop.offsetWidth - 8) + 'px'; pop.style.top = (r.top - pop.offsetHeight - 10) + 'px'; }
+  };
+  addEventListener('pointerdown', (e) => { if (!e.target.closest('#palettePop, #colorBtn')) $('#palettePop').hidden = true; });
 
   /* ---------- selection toolbar ---------- */
   function select(kind, id, toggle = false) {
@@ -480,7 +489,8 @@ function openBoard(B, initialMeta, myName, isAdmin) {
     let l = Infinity, r = -Infinity, t = Infinity;
     for (const el of els) { const b = el.getBoundingClientRect(); l = Math.min(l, b.left); r = Math.max(r, b.right); t = Math.min(t, b.top); }
     if (sel.kind === 'frames') t -= 40 * view.z;
-    tb.style.left = ((l + r) / 2) + 'px'; tb.style.top = Math.max(110, t - 8) + 'px';
+    const half = Math.min(tb.offsetWidth, innerWidth - 16) / 2;
+    tb.style.left = clamp((l + r) / 2, half + 8, innerWidth - half - 8) + 'px'; tb.style.top = Math.max(innerWidth <= 820 ? 70 : 110, t - 8) + 'px';
   }
 
   /* ---------- actions ---------- */
@@ -679,6 +689,7 @@ function openBoard(B, initialMeta, myName, isAdmin) {
   /* ---------- canvas: pan, zoom, pinch ---------- */
   const touches = new Map(); let pinch = null; let space = false;
   vp.addEventListener('pointerdown', (e) => {
+    if (e.button === 2 && e.target.closest('.note.editing')) return; // keep the normal text menu while typing
     if (editing && !e.target.closest('.note.editing')) document.activeElement?.blur();
     if (e.pointerType === 'touch') touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (touches.size === 2) {
@@ -686,7 +697,7 @@ function openBoard(B, initialMeta, myName, isAdmin) {
       pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), z: view.z };
       return;
     }
-    const pan = handMode() || e.button === 1 || e.pointerType === 'touch';
+    const pan = handMode() || e.button === 1 || e.button === 2 || e.pointerType === 'touch';
     if (!pan && (e.button !== 0 || e.target.closest('.note, .fhead, .frame .resize'))) return;
     if (!pan) return startMarquee(e);
     e.preventDefault();
@@ -740,6 +751,7 @@ function openBoard(B, initialMeta, myName, isAdmin) {
     if (e.ctrlKey || e.metaKey) zoomAt(e.clientX, e.clientY, view.z * Math.exp(-e.deltaY * 0.01));
     else { view.x -= e.deltaX; view.y -= e.deltaY; applyView(); }
   }, { passive: false });
+  vp.addEventListener('contextmenu', (e) => { if (!e.target.closest('.note.editing, [contenteditable=true]')) e.preventDefault(); });
   vp.addEventListener('dblclick', (e) => {
     if (handMode() || e.target.closest('.note, .fhead')) return;
     const p = toWorld(e.clientX, e.clientY); createNote(p.x, p.y);
