@@ -1,0 +1,7 @@
+{
+  "name": "open-board-source",
+  "private": true,
+  "scripts": { "build": "bash build.sh" },
+  "dependencies": { "firebase": "^13.4.0" },
+  "devDependencies": { "esbuild": "^0.28.2" }
+}

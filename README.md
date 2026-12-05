@@ -63,9 +63,9 @@ You can also use any static host (GitHub Pages, your own web space). Upload the 
 3. Participants open the link, type their name, and start adding notes.
 
 **Everyone can**
-- Double-click empty space (or press **N**, or use **＋ Note**) to add a note. Type, then click outside or press **Esc**.
+- Double-click empty space (or press **N**, or use **＋ Note**) to add a note. Type, then click outside or press **Esc**. An empty note stays on the board; select it and press **Delete** to remove it.
 - Drag any note to move it, including other people's notes, so the group can cluster ideas together.
-- **Your own notes:** double-click to edit, drag the bottom-right corner to resize, select to change the color or delete it (or press **Delete**).
+- **Your own notes:** double-click a word to start editing with that word selected, or click a selected note to put the cursor where you clicked. While editing, click or drag to select text as usual. Notes can stay empty. Also: drag the bottom-right corner to resize, select to change the color or delete it (or press **Delete**).
 - **Other people's notes:** you can move, vote on, or duplicate them (the copy becomes yours), but only the author or the facilitator can edit or delete them.
 - Add a **Section** to group notes. Dragging a section moves the notes inside it. Double-click a section's title to rename it. Use **⋯ → Section columns** for a ready-made *Ideas · Questions · Next steps* layout.
 - Vote on notes with the ● button. Click again to take the vote back.
