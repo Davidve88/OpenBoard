@@ -45,7 +45,7 @@
         },
         "notes": {
           "$note": {
-            ".write": "auth != null && root.child('boards').child($board).child('meta').exists() && (root.child('boards').child($board).child('meta/locked').val() !== true || root.child('admins').child($board).child(auth.uid).exists()) && (root.child('admins').child($board).child(auth.uid).exists() || (!data.exists() && newData.child('authorUid').val() === auth.uid) || (data.child('authorUid').val() === auth.uid && (!newData.exists() || newData.child('authorUid').val() === auth.uid)) || (data.exists() && newData.exists() && newData.child('text').val() === data.child('text').val() && newData.child('color').val() === data.child('color').val() && newData.child('w').val() === data.child('w').val() && newData.child('h').val() === data.child('h').val() && newData.child('author').val() === data.child('author').val() && newData.child('authorUid').val() === data.child('authorUid').val()))",
+            ".write": "auth != null && root.child('boards').child($board).child('meta').exists() && (root.child('boards').child($board).child('meta/locked').val() !== true || root.child('admins').child($board).child(auth.uid).exists()) && (root.child('admins').child($board).child(auth.uid).exists() || (data.child('locked').val() !== true && newData.child('locked').val() !== true && ((!data.exists() && newData.child('authorUid').val() === auth.uid) || (data.child('authorUid').val() === auth.uid && (!newData.exists() || newData.child('authorUid').val() === auth.uid)) || (data.exists() && newData.exists() && newData.child('text').val() === data.child('text').val() && newData.child('color').val() === data.child('color').val() && newData.child('w').val() === data.child('w').val() && newData.child('h').val() === data.child('h').val() && newData.child('author').val() === data.child('author').val() && newData.child('authorUid').val() === data.child('authorUid').val()))))",
             ".validate": "newData.hasChildren(['x', 'y', 'w', 'h'])",
             "x": {
               ".validate": "newData.isNumber()"
@@ -76,12 +76,15 @@
             },
             "$other": {
               ".validate": false
+            },
+            "locked": {
+              ".validate": "newData.val() === true"
             }
           }
         },
         "frames": {
           "$frame": {
-            ".write": "auth != null && root.child('boards').child($board).child('meta').exists() && (root.child('boards').child($board).child('meta/locked').val() !== true || root.child('admins').child($board).child(auth.uid).exists())",
+            ".write": "auth != null && root.child('boards').child($board).child('meta').exists() && (root.child('boards').child($board).child('meta/locked').val() !== true || root.child('admins').child($board).child(auth.uid).exists()) && (root.child('admins').child($board).child(auth.uid).exists() || (data.child('locked').val() !== true && newData.child('locked').val() !== true))",
             ".validate": "newData.hasChildren(['x', 'y', 'w', 'h'])",
             "x": {
               ".validate": "newData.isNumber()"
@@ -103,6 +106,9 @@
             },
             "$other": {
               ".validate": false
+            },
+            "locked": {
+              ".validate": "newData.val() === true"
             }
           }
         },
@@ -138,6 +144,112 @@
               "$other": {
                 ".validate": false
               }
+            }
+          }
+        },
+        "shapes": {
+          "$shape": {
+            ".write": "auth != null && root.child('boards').child($board).child('meta').exists() && (root.child('boards').child($board).child('meta/locked').val() !== true || root.child('admins').child($board).child(auth.uid).exists()) && (root.child('admins').child($board).child(auth.uid).exists() || (data.child('locked').val() !== true && newData.child('locked').val() !== true && ((!data.exists() && newData.child('authorUid').val() === auth.uid) || (data.child('authorUid').val() === auth.uid && (!newData.exists() || newData.child('authorUid').val() === auth.uid)) || (data.exists() && newData.exists() && newData.child('text').val() === data.child('text').val() && newData.child('fill').val() === data.child('fill').val() && newData.child('type').val() === data.child('type').val() && newData.child('w').val() === data.child('w').val() && newData.child('h').val() === data.child('h').val() && newData.child('author').val() === data.child('author').val() && newData.child('authorUid').val() === data.child('authorUid').val()))))",
+            ".validate": "newData.hasChildren(['x','y','w','h','type'])",
+            "x": {
+              ".validate": "newData.isNumber()"
+            },
+            "y": {
+              ".validate": "newData.isNumber()"
+            },
+            "w": {
+              ".validate": "newData.isNumber() && newData.val() >= 30 && newData.val() <= 4000"
+            },
+            "h": {
+              ".validate": "newData.isNumber() && newData.val() >= 30 && newData.val() <= 4000"
+            },
+            "z": {
+              ".validate": "newData.isNumber()"
+            },
+            "type": {
+              ".validate": "newData.isString() && newData.val().matches(/^(rect|round|ellipse|diamond|triangle)$/)"
+            },
+            "text": {
+              ".validate": "newData.isString() && newData.val().length <= 1000"
+            },
+            "fill": {
+              ".validate": "newData.isString() && newData.val().length <= 20"
+            },
+            "author": {
+              ".validate": "newData.isString() && newData.val().length <= 30"
+            },
+            "authorUid": {
+              ".validate": "newData.isString() && newData.val().length <= 128"
+            },
+            "locked": {
+              ".validate": "newData.val() === true"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        },
+        "lines": {
+          "$line": {
+            ".write": "auth != null && root.child('boards').child($board).child('meta').exists() && (root.child('boards').child($board).child('meta/locked').val() !== true || root.child('admins').child($board).child(auth.uid).exists()) && (root.child('admins').child($board).child(auth.uid).exists() || (data.child('locked').val() !== true && newData.child('locked').val() !== true && ((!data.exists() && newData.child('authorUid').val() === auth.uid) || (data.child('authorUid').val() === auth.uid && (!newData.exists() || newData.child('authorUid').val() === auth.uid)) || (data.exists() && newData.exists() && newData.child('arrow').val() === data.child('arrow').val() && newData.child('dash').val() === data.child('dash').val() && newData.child('color').val() === data.child('color').val() && newData.child('author').val() === data.child('author').val() && newData.child('authorUid').val() === data.child('authorUid').val() && newData.child('from/k').val() === data.child('from/k').val() && newData.child('from/id').val() === data.child('from/id').val() && newData.child('to/k').val() === data.child('to/k').val() && newData.child('to/id').val() === data.child('to/id').val()))))",
+            ".validate": "newData.hasChildren(['x1','y1','x2','y2'])",
+            "x1": {
+              ".validate": "newData.isNumber()"
+            },
+            "y1": {
+              ".validate": "newData.isNumber()"
+            },
+            "x2": {
+              ".validate": "newData.isNumber()"
+            },
+            "y2": {
+              ".validate": "newData.isNumber()"
+            },
+            "z": {
+              ".validate": "newData.isNumber()"
+            },
+            "arrow": {
+              ".validate": "newData.isString() && newData.val().matches(/^(none|end|both)$/)"
+            },
+            "dash": {
+              ".validate": "newData.val() === true"
+            },
+            "color": {
+              ".validate": "newData.isString() && newData.val().length <= 20"
+            },
+            "author": {
+              ".validate": "newData.isString() && newData.val().length <= 30"
+            },
+            "authorUid": {
+              ".validate": "newData.isString() && newData.val().length <= 128"
+            },
+            "locked": {
+              ".validate": "newData.val() === true"
+            },
+            "from": {
+              "k": {
+                ".validate": "newData.isString() && newData.val().matches(/^(notes|shapes|frames)$/)"
+              },
+              "id": {
+                ".validate": "newData.isString() && newData.val().length <= 64"
+              },
+              "$other": {
+                ".validate": false
+              }
+            },
+            "to": {
+              "k": {
+                ".validate": "newData.isString() && newData.val().matches(/^(notes|shapes|frames)$/)"
+              },
+              "id": {
+                ".validate": "newData.isString() && newData.val().length <= 64"
+              },
+              "$other": {
+                ".validate": false
+              }
+            },
+            "$other": {
+              ".validate": false
             }
           }
         }

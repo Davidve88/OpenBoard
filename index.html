@@ -74,7 +74,7 @@ input{font:inherit}
 .resize{position:absolute;right:0;bottom:0;width:16px;height:16px;cursor:nwse-resize;opacity:0}
 .resize::after{content:"";position:absolute;right:4px;bottom:4px;width:7px;height:7px;border-right:2px solid rgba(0,0,0,.3);border-bottom:2px solid rgba(0,0,0,.3)}
 .note:hover .resize,.note.sel .resize,.frame.sel .resize,.frame:hover .resize{opacity:1}
-.readonly .resize,.note.locked .resize{display:none}
+.readonly .resize,.note.locked .resize,.shape.locked .resize,.frame.locked .resize{display:none}
 
 .cursor{position:absolute;left:0;top:0;pointer-events:none;transform-origin:0 0;transition:transform .08s linear;z-index:2147483000}
 .cursor svg{display:block}
@@ -99,6 +99,41 @@ input{font:inherit}
 .tool.on:hover{background:var(--ink)}
 #viewport.hand,#viewport.hand .note,#viewport.hand .fhead{cursor:grab}
 #viewport.hand.panning,#viewport.hand.panning .note{cursor:grabbing}
+.shape{position:absolute;display:flex;align-items:center;justify-content:center;cursor:grab;user-select:none;-webkit-user-select:none}
+.shape .sbody{position:absolute;inset:0;border:1.5px solid #3d3a33}
+.shape[data-type=round] .sbody{border-radius:14px}
+.shape[data-type=ellipse] .sbody{border-radius:50%}
+.shape[data-type=diamond] .sbody,.shape[data-type=triangle] .sbody{border:0}
+.shape .sbody svg{width:100%;height:100%;overflow:visible;display:block}
+.shape polygon{stroke:#3d3a33;stroke-width:1.5px;vector-effect:non-scaling-stroke}
+.shape .stext{position:relative;width:100%;max-height:100%;padding:8% 10%;text-align:center;white-space:pre-wrap;word-break:break-word;outline:none;line-height:1.25;overflow:hidden}
+.shape[data-type=diamond] .stext{padding:0 24%}
+.shape[data-type=triangle] .stext{padding:32% 24% 4%}
+.shape .stext:empty{min-height:1em}
+.shape.editing{cursor:default}
+.shape.editing .stext{user-select:text;-webkit-user-select:text;cursor:text}
+.shape.sel{outline:2px solid var(--accent);outline-offset:3px}
+.shape.dragging{cursor:grabbing}
+.lockicon{position:absolute;top:5px;right:7px;font-size:12px;display:none;pointer-events:none;opacity:.75}
+.pinned>.lockicon{display:block}
+.pinned,.pinned .fhead{cursor:default}
+.frame .flock{display:none;margin-left:6px;font-size:12px}
+.frame.pinned .flock{display:inline}
+#lineLayer{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;z-index:2147482000;pointer-events:none}
+.line .lhit{stroke:transparent;fill:none;pointer-events:stroke;cursor:pointer}
+.line .lvis{fill:none;stroke-width:2;stroke-linecap:round;pointer-events:none}
+.line .lhead{pointer-events:none}
+.line.sel .lvis,.line.sel .lhead{filter:drop-shadow(0 0 2px rgba(31,111,92,.95))}
+.line .lend{fill:#fff;stroke:var(--accent);pointer-events:all;cursor:move}
+.line .llock{pointer-events:none;text-anchor:middle}
+#viewport.hand .line .lhit,#viewport.drawing .line .lhit{cursor:inherit}
+#lineTemp{fill:none;stroke:var(--accent);stroke-width:2;stroke-dasharray:6 4}
+#drawTemp{position:absolute;display:none;border:2px dashed var(--accent);background:rgba(31,111,92,.06);pointer-events:none;z-index:2147482500}
+#viewport.drawing,#viewport.drawing .note,#viewport.drawing .shape,#viewport.drawing .fhead{cursor:crosshair}
+.droptarget{outline:3px solid var(--accent)!important;outline-offset:2px}
+.sw-none{background:linear-gradient(to top right,#fff 44%,#E5484D 46%,#E5484D 54%,#fff 56%)!important}
+.pop{position:fixed;z-index:25;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);padding:6px;display:flex;gap:4px}
+.pop .ibtn.on{background:var(--ink);color:#fff}
 #marquee{position:fixed;z-index:8;border:1.5px solid var(--accent);background:rgba(31,111,92,.08);border-radius:3px;pointer-events:none}
 .sep{width:1px;height:22px;background:var(--line);margin:0 2px}
 .swatches{display:flex;gap:4px;padding:0 4px}
@@ -227,7 +262,7 @@ textarea.field{resize:vertical;font:inherit}
 
 <!-- Board -->
 <section id="board" class="screen" hidden>
-  <div id="viewport"><div id="world"><div id="frames"></div><div id="notes"></div><div id="cursors"></div></div></div>
+  <div id="viewport"><div id="world"><div id="frames"></div><div id="notes"></div><svg id="lineLayer"><path id="lineTemp" style="display:none"/></svg><div id="drawTemp"></div><div id="cursors"></div></div></div>
 
   <div class="bar" id="top-left">
     <a href="./" title="Home" style="display:flex"><div class="logo"></div></a>
@@ -243,6 +278,8 @@ textarea.field{resize:vertical;font:inherit}
     <div class="swatches" id="defaultColors"></div>
     <button class="sw" id="colorBtn" title="Note color"></button>
     <div class="sep"></div>
+    <button class="ibtn tool" id="toolShape" title="Shape (S): pick a shape, then drag on the board"></button>
+    <button class="ibtn tool" id="toolLine" title="Line (L): drag between two points or elements"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M3 17L16 4"/><path d="M9.5 4H16v6.5"/></svg></button>
     <button class="ibtn" id="addFrame" title="Add a section to group notes">▭<span class="lbl"> Section</span></button>
   </div>
 
@@ -265,6 +302,7 @@ textarea.field{resize:vertical;font:inherit}
 
   <div id="ntb" hidden></div>
   <div class="swatches" id="palettePop" hidden></div>
+  <div class="pop" id="shapePop" hidden></div>
   <div id="marquee" hidden></div>
   <div class="menu" id="menu" hidden></div>
 </section>
