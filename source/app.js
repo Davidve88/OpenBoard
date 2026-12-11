@@ -132,7 +132,7 @@ function openBoard(B, initialMeta, myName, isAdmin) {
   remember(B, initialMeta.title);
   const base = `boards/${B}`;
   const R = (p) => ref(db, `${base}/${p}`);
-  const S = { meta: initialMeta, notes: {}, frames: {}, shapes: {}, lines: {}, votes: {}, presence: {} };
+  const S = { meta: initialMeta, notes: {}, frames: {}, shapes: {}, lines: {}, images: {}, votes: {}, presence: {} };
   const me = { name: myName, color: colorFor(uid) };
   let view = { x: 0, y: 0, z: 1 };
   try { const v = JSON.parse(LS.get('ob:view:' + B)); if (v && isFinite(v.z)) view = v; } catch {}
@@ -209,6 +209,7 @@ function openBoard(B, initialMeta, myName, isAdmin) {
   });
   onValue(R('frames'), (s) => { mergeRemote('frames', s.val() || {}); renderAll(); });
   onValue(R('shapes'), (s) => { mergeRemote('shapes', s.val() || {}); renderAll(); });
+  onValue(R('images'), (s) => { mergeRemote('images', s.val() || {}); renderAll(); });
   onValue(R('lines'), (s) => { mergeRemote('lines', s.val() || {}); renderAll(); });
   onValue(R('votes'), (s) => { S.votes = s.val() || {}; renderAll(); renderChrome(); });
   onValue(R('presence'), (s) => { S.presence = s.val() || {}; renderPresence(); });
@@ -256,7 +257,7 @@ function openBoard(B, initialMeta, myName, isAdmin) {
   }
   const zoomCenter = (f) => zoomAt(innerWidth / 2, innerHeight / 2, view.z * f);
   function bounds() {
-    const items = [...Object.values(S.notes), ...Object.values(S.shapes), ...Object.values(S.frames).map((f) => ({ ...f, y: f.y - 40, h: f.h + 40 })),
+    const items = [...Object.values(S.notes), ...Object.values(S.shapes), ...Object.values(S.images), ...Object.values(S.frames).map((f) => ({ ...f, y: f.y - 40, h: f.h + 40 })),
       ...Object.keys(S.lines).map((id) => { const [a, b] = endPoints(S.lines[id]); return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) }; })];
     if (!items.length) return null;
     let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
@@ -279,14 +280,14 @@ function openBoard(B, initialMeta, myName, isAdmin) {
   $('#zoomFit').onclick = fit;
 
   /* ---------- rendering ---------- */
-  const els = { notes: new Map(), shapes: new Map(), frames: new Map() };
+  const els = { notes: new Map(), shapes: new Map(), images: new Map(), frames: new Map() };
   const elOf = (k, id) => els[k]?.get(id);
   const fontFor = (t, w, hh) => { const area = (w * hh) / 40000; const n = (t || '').length / area; return n < 30 ? 20 : n < 70 ? 17 : n < 140 ? 15 : n < 260 ? 13 : 11; };
   const votesOf = (id) => Object.keys(S.votes[id] || {}).length;
   const myVotes = () => Object.values(S.votes).filter((v) => v && v[uid]).length;
   const zIndexOf = (o) => String(Math.floor((o.z || 0) / 1000) % 2000000000);
 
-  function renderAll() { renderFrames(); renderNotes(); renderShapes(); renderLines(); placeToolbar(); }
+  function renderAll() { renderFrames(); renderNotes(); renderShapes(); renderImages(); renderLines(); placeToolbar(); }
 
   // shared pointer handling for notes and shapes
   function itemPointerDown(e, k, id) {
@@ -299,7 +300,7 @@ function openBoard(B, initialMeta, myName, isAdmin) {
     const keys = selKeys().filter((key) => canMove(...splitK(key)));
     if (!keys.length) return;
     const u = {}; let z = now();
-    for (const key of keys) { const [kk, ii] = splitK(key); if (kk === 'notes' || kk === 'shapes' || kk === 'lines') { S[kk][ii].z = z++; u[`${key}/z`] = S[kk][ii].z; } }
+    for (const key of keys) { const [kk, ii] = splitK(key); if (kk === 'notes' || kk === 'shapes' || kk === 'lines' || kk === 'images') { S[kk][ii].z = z++; u[`${key}/z`] = S[kk][ii].z; } }
     update(ref(db, base), u).catch(() => {});
     startDrag(e, keys, (ev) => {
       if (keys.length > 1) { select(k, id); return; }
@@ -307,6 +308,7 @@ function openBoard(B, initialMeta, myName, isAdmin) {
     });
   }
   function itemDblClick(e, k, id) {
+    if (k === 'images') { e.stopPropagation(); return; }
     e.stopPropagation(); if (readOnly() || handMode() || drawTool() || e.target.closest('.vote, .resize')) return;
     if (!canEdit(k, id)) return whyNot(k, id);
     if (editing !== K(k, id)) startEdit(k, id, { x: e.clientX, y: e.clientY });
@@ -368,6 +370,79 @@ function openBoard(B, initialMeta, myName, isAdmin) {
   }
 
   /* shapes */
+  /* images */
+  const imgData = new Map(), imgObjs = new Map(), imgWatched = new Set();
+  function watchImg(src) {
+    if (!src || imgWatched.has(src)) return;
+    imgWatched.add(src);
+    onValue(R('imgdata/' + src), (snap) => {
+      const v = snap.val(); if (typeof v !== 'string' || !v.startsWith('data:image/')) return;
+      imgData.set(src, v); const im = new Image(); im.src = v; imgObjs.set(src, im);
+      renderImages();
+    });
+  }
+  function imageEl(id) {
+    let el = els.images.get(id);
+    if (el) return el;
+    el = h('div', 'image'); el.dataset.id = id;
+    const im = h('img'); im.draggable = false; im.alt = '';
+    el.append(im, lockIcon());
+    resizeHandle(el, 'images', id, 30, 30);
+    el.addEventListener('pointerdown', (e) => itemPointerDown(e, 'images', id));
+    el.addEventListener('dblclick', (e) => itemDblClick(e, 'images', id));
+    $('#notes').append(el); els.images.set(id, el);
+    return el;
+  }
+  function renderImages() {
+    for (const [id, o] of Object.entries(S.images)) {
+      const el = imageEl(id);
+      el.style.left = o.x + 'px'; el.style.top = o.y + 'px'; el.style.width = o.w + 'px'; el.style.height = o.h + 'px';
+      el.style.zIndex = zIndexOf(o);
+      watchImg(o.src);
+      const url = imgData.get(o.src) || '';
+      const im = el.firstChild; if (url && im.getAttribute('src') !== url) im.src = url;
+      el.classList.toggle('loading', !url);
+      el.classList.toggle('sel', isSel('images', id));
+      el.classList.toggle('dragging', active.has(K('images', id)));
+      el.classList.toggle('locked', !canEdit('images', id));
+      el.classList.toggle('pinned', !!o.locked);
+    }
+    for (const [id, el] of els.images) if (!S.images[id]) { el.remove(); els.images.delete(id); sel.delete(K('images', id)); }
+  }
+  // shrink and compress a pasted picture so it fits comfortably in the database
+  async function compressImage(file) {
+    let bmp;
+    try { bmp = await createImageBitmap(file); }
+    catch { bmp = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = URL.createObjectURL(file); }); }
+    const W0 = bmp.width, H0 = bmp.height;
+    for (const [maxSide, q] of [[1600, 0.85], [1600, 0.72], [1280, 0.7], [1024, 0.65], [800, 0.6]]) {
+      const k = Math.min(1, maxSide / Math.max(W0, H0));
+      const w = Math.max(1, Math.round(W0 * k)), hh = Math.max(1, Math.round(H0 * k));
+      const cv = h('canvas'); cv.width = w; cv.height = hh;
+      const ctx = cv.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, hh); ctx.drawImage(bmp, 0, 0, w, hh);
+      let url = cv.toDataURL('image/webp', q);
+      if (!url.startsWith('data:image/webp')) url = cv.toDataURL('image/jpeg', q);
+      if (url.length <= 560000) return { url, w, hh, W0, H0 };
+    }
+    throw new Error('too big');
+  }
+  async function pasteImage(file) {
+    if (readOnly()) return toast('The board is locked by the facilitator');
+    toast('Adding image…');
+    let img;
+    try { img = await compressImage(file); } catch { return toast('This image is too large to add'); }
+    const src = push(R('imgdata')).key;
+    try { await set(R('imgdata/' + src), img.url); } catch (e) { return denied(e); }
+    imgData.set(src, img.url); const im = new Image(); im.src = img.url; imgObjs.set(src, im); imgWatched.add(src);
+    const dpr = window.devicePixelRatio || 1;
+    let w = img.W0 / dpr, hh = img.H0 / dpr; const k = Math.min(1, 800 / w, 600 / hh); w *= k; hh *= k;
+    const p = lastPointer || viewCenter();
+    const id = push(R('images')).key;
+    commit({ [`images/${id}`]: { x: Math.round(p.x - w / 2), y: Math.round(p.y - hh / 2), w: Math.round(w), h: Math.round(hh), src, author: me.name, authorUid: uid, z: now() } });
+    select('images', id);
+    toast('Image added');
+  }
+
   const SHAPE_SVG = {
     diamond: '<polygon points="50,1 99,50 50,99 1,50"/>',
     triangle: '<polygon points="50,1 99,99 1,99"/>',
@@ -445,7 +520,7 @@ function openBoard(B, initialMeta, myName, isAdmin) {
   function insideFrame(fid) {
     const f = S.frames[fid]; const inF = (x, y) => x > f.x && x < f.x + f.w && y > f.y && y < f.y + f.h;
     const out = [];
-    for (const k of ['notes', 'shapes']) for (const [id, o] of Object.entries(S[k])) if (!o.locked && inF(o.x + o.w / 2, o.y + o.h / 2)) out.push(K(k, id));
+    for (const k of ['notes', 'shapes', 'images']) for (const [id, o] of Object.entries(S[k])) if (!o.locked && inF(o.x + o.w / 2, o.y + o.h / 2)) out.push(K(k, id));
     for (const [id, L] of Object.entries(S.lines)) { const [a, b] = endPoints(L); if (!L.locked && inF(a.x, a.y) && inF(b.x, b.y)) out.push(K('lines', id)); }
     return out;
   }
@@ -535,7 +610,7 @@ function openBoard(B, initialMeta, myName, isAdmin) {
   // what is under a world point (for attaching line ends)
   function hitTarget(p, skipKey) {
     let best = null;
-    for (const k of ['notes', 'shapes']) for (const [id, o] of Object.entries(S[k])) {
+    for (const k of ['notes', 'shapes', 'images']) for (const [id, o] of Object.entries(S[k])) {
       if (K(k, id) === skipKey) continue;
       if (p.x >= o.x && p.x <= o.x + o.w && p.y >= o.y && p.y <= o.y + o.h && (!best || (o.z || 0) > (best.z || 0))) best = { k, id, z: o.z };
     }
@@ -684,7 +759,7 @@ function openBoard(B, initialMeta, myName, isAdmin) {
   function selectKeys(keys) { sel = new Set(keys); refreshSel(); }
   const selectNotes = (ids) => selectKeys(ids.map((i) => K('notes', i)));
   function refreshSel() {
-    for (const k of ['notes', 'shapes', 'frames']) els[k].forEach((el, id) => el.classList.toggle('sel', isSel(k, id)));
+    for (const k of ['notes', 'shapes', 'images', 'frames']) els[k].forEach((el, id) => el.classList.toggle('sel', isSel(k, id)));
     renderLines(); buildToolbar();
   }
   const COLOR_FIELD = { notes: 'color', shapes: 'fill', frames: 'color', lines: 'color' };
@@ -716,10 +791,10 @@ function openBoard(B, initialMeta, myName, isAdmin) {
         swatchRow(tb, FRAME_COLORS, editable.length === 1 ? first.color : null, (c) => recolor(editable, c));
       } else if (only === 'shapes') {
         swatchRow(tb, SHAPE_COLORS, editable.length === 1 ? first.fill || 'white' : null, (c) => recolor(editable, c));
-      } else if (!kinds.has('lines') && !kinds.has('frames')) {
+      } else if (!kinds.has('lines') && !kinds.has('frames') && only !== 'images') {
         swatchRow(tb, NOTE_COLORS, editable.length === 1 ? first.color : null, (c) => recolor(editable, c));
       }
-      tb.append(h('div', 'sep'));
+      if (tb.childElementCount && tb.lastChild.className !== 'chip') tb.append(h('div', 'sep'));
     } else if (keys.length === 1 && locked.length && !isAdmin) {
       tb.append(h('span', 'chip', '🔒 Locked by facilitator'));
     } else if (keys.length === 1 && only === 'notes') {
@@ -789,7 +864,7 @@ function openBoard(B, initialMeta, myName, isAdmin) {
     const p = {};
     for (const key of mine) {
       const [k] = splitK(key);
-      if (k === 'lines') continue;
+      if (k === 'lines' || k === 'images') continue;
       if (k === 'frames' && !FRAME_COLORS[c]) continue;
       if (k === 'notes' && !NOTE_COLORS[c]) continue;
       if (k === 'shapes' && !(c in SHAPE_COLORS)) continue;
@@ -866,7 +941,7 @@ function openBoard(B, initialMeta, myName, isAdmin) {
     if (readOnly()) { toast('The board is locked by the facilitator'); return; }
     if (!clip.items?.length) return;
     const p = {}; const newKeys = []; const idMap = {}; let z = now();
-    for (const { key, k } of clip.items.slice(0, 300)) { if (['notes', 'shapes', 'lines'].includes(k)) idMap[key] = K(k, push(R(k)).key); }
+    for (const { key, k } of clip.items.slice(0, 300)) { if (['notes', 'shapes', 'lines', 'images'].includes(k)) idMap[key] = K(k, push(R(k)).key); }
     for (const { key, k, o: src } of clip.items.slice(0, 300)) {
       const nk = idMap[key]; if (!nk) continue;
       const o = { ...src, author: me.name, authorUid: uid, z: z++ };
@@ -875,7 +950,7 @@ function openBoard(B, initialMeta, myName, isAdmin) {
         for (const end of ['from', 'to']) { if (src[end] && idMap[src[end]]) { const [kk, ii] = splitK(idMap[src[end]]); o[end] = { k: kk, id: ii }; } else delete o[end]; }
       } else {
         o.x = Math.round(at.x + src.x); o.y = Math.round(at.y + src.y); o.w = clamp(src.w || 200, 30, 4000); o.h = clamp(src.h || 200, 30, 4000);
-        o.text = String(src.text || '').slice(0, 1000);
+        if (k !== 'images') o.text = String(src.text || '').slice(0, 1000);
         if (k === 'notes' && !NOTE_COLORS[o.color]) o.color = defaultColor;
       }
       p[nk] = o; newKeys.push(nk);
@@ -908,6 +983,8 @@ function openBoard(B, initialMeta, myName, isAdmin) {
   document.addEventListener('paste', (e) => {
     if (typing(e)) return;
     e.preventDefault();
+    const file = [...(e.clipboardData.items || [])].find((it) => it.kind === 'file' && it.type.startsWith('image/'))?.getAsFile();
+    if (file) return pasteImage(file);
     const text = e.clipboardData.getData('text/plain') || '';
     let clip = null; try { clip = JSON.parse(LS.get('ob:clip') || 'null'); } catch {}
     if (clip && clip.items?.length && (clip.text || ' ') === (text || ' ')) return pasteClip(clip, pasteOrigin(clip));
@@ -1023,6 +1100,7 @@ function openBoard(B, initialMeta, myName, isAdmin) {
     const move = (ev) => {
       const p = toWorld(ev.clientX, ev.clientY); const it = obj(k, id); if (!it) return;
       it.w = Math.round(clamp(w0 + p.x - p0.x, minW, 4000)); it.h = Math.round(clamp(h0 + p.y - p0.y, minH, 4000));
+      if (k === 'images') it.h = Math.round(Math.max(minH, it.w * h0 / w0));
       if (ev.shiftKey && k === 'shapes') it.h = it.w;
       renderAll(); send();
     };
@@ -1108,13 +1186,13 @@ function openBoard(B, initialMeta, myName, isAdmin) {
       Object.assign(box.style, { left: x1 + 'px', top: y1 + 'px', width: x2 - x1 + 'px', height: y2 - y1 + 'px' });
       const a = toWorld(x1, y1), b = toWorld(x2, y2);
       const hit = [];
-      for (const k of ['notes', 'shapes']) for (const [id, o] of Object.entries(S[k])) if (!o.locked && o.x < b.x && o.x + o.w > a.x && o.y < b.y && o.y + o.h > a.y) hit.push(K(k, id));
+      for (const k of ['notes', 'shapes', 'images']) for (const [id, o] of Object.entries(S[k])) if (!o.locked && o.x < b.x && o.x + o.w > a.x && o.y < b.y && o.y + o.h > a.y) hit.push(K(k, id));
       for (const [id, L] of Object.entries(S.lines)) {
         if (L.locked) continue; const [p, q] = endPoints(L);
         if (Math.min(p.x, q.x) < b.x && Math.max(p.x, q.x) > a.x && Math.min(p.y, q.y) < b.y && Math.max(p.y, q.y) > a.y) hit.push(K('lines', id));
       }
       sel = new Set([...base0, ...hit]);
-      for (const k of ['notes', 'shapes', 'frames']) els[k].forEach((el, id) => el.classList.toggle('sel', isSel(k, id)));
+      for (const k of ['notes', 'shapes', 'images', 'frames']) els[k].forEach((el, id) => el.classList.toggle('sel', isSel(k, id)));
       renderLines();
     };
     const up = () => {
@@ -1189,7 +1267,7 @@ function openBoard(B, initialMeta, myName, isAdmin) {
     else if (e.key === 'Escape') { select(null); setTool('pointer'); $('#menu').hidden = true; $('#shapePop').hidden = true; }
     else if (mod && key === 'a') {
       e.preventDefault();
-      const all = []; for (const k of ['notes', 'shapes', 'lines']) for (const [id, o] of Object.entries(S[k])) if (!o.locked) all.push(K(k, id));
+      const all = []; for (const k of ['notes', 'shapes', 'images', 'lines']) for (const [id, o] of Object.entries(S[k])) if (!o.locked) all.push(K(k, id));
       selectKeys(all);
     }
     else if (mod && key === 'd') { e.preventDefault(); duplicateSelected(); }
@@ -1199,7 +1277,7 @@ function openBoard(B, initialMeta, myName, isAdmin) {
     else if (key === 'l' && !readOnly()) setTool('line');
     else if (key === 's' && !readOnly()) setTool('shape');
     else if (key === 'n') { e.preventDefault(); const c = viewCenter(); createNote(c.x + (Math.random() - 0.5) * 60, c.y + (Math.random() - 0.5) * 60); }
-    else if (e.key === 'Enter' && singleKey() && !singleKey().startsWith('lines/') && !singleKey().startsWith('frames/') && canEdit(...splitK(singleKey()))) { e.preventDefault(); startEdit(...splitK(singleKey())); }
+    else if (e.key === 'Enter' && singleKey() && /^(notes|shapes)\//.test(singleKey()) && canEdit(...splitK(singleKey()))) { e.preventDefault(); startEdit(...splitK(singleKey())); }
     else if (e.key === '+' || e.key === '=') zoomCenter(1.25);
     else if (e.key === '-') zoomCenter(0.8);
   });
@@ -1296,8 +1374,14 @@ function openBoard(B, initialMeta, myName, isAdmin) {
       ctx.beginPath(); ctx.roundRect(f.x, f.y, f.w, f.h, 14); ctx.fill();
       ctx.fillStyle = '#1d1b16'; ctx.font = `600 16px ${font}`; ctx.fillText(f.title || '', f.x + 8, f.y - 12);
     }
-    const items = [...Object.entries(S.notes).map(([id, o]) => ['notes', id, o]), ...Object.entries(S.shapes).map(([id, o]) => ['shapes', id, o])].sort((a, c) => (a[2].z || 0) - (c[2].z || 0));
+    const items = [...Object.entries(S.notes).map(([id, o]) => ['notes', id, o]), ...Object.entries(S.shapes).map(([id, o]) => ['shapes', id, o]), ...Object.entries(S.images).map(([id, o]) => ['images', id, o])].sort((a, c) => (a[2].z || 0) - (c[2].z || 0));
     for (const [kind, id, n] of items) {
+      if (kind === 'images') {
+        const im = imgObjs.get(n.src);
+        if (im && im.complete && im.naturalWidth) ctx.drawImage(im, n.x, n.y, n.w, n.h);
+        else { ctx.fillStyle = '#eee8dc'; ctx.fillRect(n.x, n.y, n.w, n.h); }
+        continue;
+      }
       if (kind === 'shapes') {
         ctx.save(); ctx.beginPath();
         if (n.type === 'ellipse') ctx.ellipse(n.x + n.w / 2, n.y + n.h / 2, n.w / 2, n.h / 2, 0, 0, Math.PI * 2);

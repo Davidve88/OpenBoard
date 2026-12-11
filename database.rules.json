@@ -228,7 +228,7 @@
             },
             "from": {
               "k": {
-                ".validate": "newData.isString() && newData.val().matches(/^(notes|shapes|frames)$/)"
+                ".validate": "newData.isString() && newData.val().matches(/^(notes|shapes|frames|images)$/)"
               },
               "id": {
                 ".validate": "newData.isString() && newData.val().length <= 64"
@@ -239,7 +239,7 @@
             },
             "to": {
               "k": {
-                ".validate": "newData.isString() && newData.val().matches(/^(notes|shapes|frames)$/)"
+                ".validate": "newData.isString() && newData.val().matches(/^(notes|shapes|frames|images)$/)"
               },
               "id": {
                 ".validate": "newData.isString() && newData.val().length <= 64"
@@ -251,6 +251,48 @@
             "$other": {
               ".validate": false
             }
+          }
+        },
+        "images": {
+          "$image": {
+            ".write": "auth != null && root.child('boards').child($board).child('meta').exists() && (root.child('boards').child($board).child('meta/locked').val() !== true || root.child('admins').child($board).child(auth.uid).exists()) && (root.child('admins').child($board).child(auth.uid).exists() || (data.child('locked').val() !== true && newData.child('locked').val() !== true && ((!data.exists() && newData.child('authorUid').val() === auth.uid) || (data.child('authorUid').val() === auth.uid && (!newData.exists() || newData.child('authorUid').val() === auth.uid)) || (data.exists() && newData.exists() && newData.child('src').val() === data.child('src').val() && newData.child('w').val() === data.child('w').val() && newData.child('h').val() === data.child('h').val() && newData.child('author').val() === data.child('author').val() && newData.child('authorUid').val() === data.child('authorUid').val()))))",
+            ".validate": "newData.hasChildren(['x','y','w','h','src'])",
+            "x": {
+              ".validate": "newData.isNumber()"
+            },
+            "y": {
+              ".validate": "newData.isNumber()"
+            },
+            "w": {
+              ".validate": "newData.isNumber() && newData.val() >= 30 && newData.val() <= 4000"
+            },
+            "h": {
+              ".validate": "newData.isNumber() && newData.val() >= 30 && newData.val() <= 4000"
+            },
+            "z": {
+              ".validate": "newData.isNumber()"
+            },
+            "src": {
+              ".validate": "newData.isString() && newData.val().length <= 64"
+            },
+            "author": {
+              ".validate": "newData.isString() && newData.val().length <= 30"
+            },
+            "authorUid": {
+              ".validate": "newData.isString() && newData.val().length <= 128"
+            },
+            "locked": {
+              ".validate": "newData.val() === true"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        },
+        "imgdata": {
+          "$img": {
+            ".write": "auth != null && root.child('boards').child($board).child('meta').exists() && (root.child('boards').child($board).child('meta/locked').val() !== true || root.child('admins').child($board).child(auth.uid).exists()) && !data.exists()",
+            ".validate": "newData.isString() && newData.val().beginsWith('data:image/') && newData.val().length <= 600000"
           }
         }
       }
