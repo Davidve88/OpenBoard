@@ -79,6 +79,9 @@
             },
             "locked": {
               ".validate": "newData.val() === true"
+            },
+            "group": {
+              ".validate": "newData.isString() && newData.val().length <= 20"
             }
           }
         },
@@ -186,6 +189,9 @@
             },
             "$other": {
               ".validate": false
+            },
+            "group": {
+              ".validate": "newData.isString() && newData.val().length <= 20"
             }
           }
         },
@@ -250,6 +256,9 @@
             },
             "$other": {
               ".validate": false
+            },
+            "group": {
+              ".validate": "newData.isString() && newData.val().length <= 20"
             }
           }
         },
@@ -286,6 +295,9 @@
             },
             "$other": {
               ".validate": false
+            },
+            "group": {
+              ".validate": "newData.isString() && newData.val().length <= 20"
             }
           }
         },

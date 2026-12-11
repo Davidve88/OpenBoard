@@ -218,6 +218,10 @@ function openBoard(B, initialMeta, myName, isAdmin) {
   const isSel = (k, id) => sel.has(K(k, id));
   const selIds = () => selKeys().filter((key) => key.startsWith('notes/')).map((key) => splitK(key)[1]);
   const singleKey = () => { const ks = selKeys(); return ks.length === 1 ? ks[0] : null; };
+  const GK = ['notes', 'shapes', 'lines', 'images']; // kinds that can be grouped
+  const groupOf = (key) => { const [k, id] = splitK(key); return GK.includes(k) ? obj(k, id)?.group || null : null; };
+  function groupMembers(g) { const out = []; for (const k of GK) for (const [id, o] of Object.entries(S[k])) if (o.group === g) out.push(K(k, id)); return out; }
+  function expandGroups(keys) { const set = new Set(keys); for (const key of keys) { const g = groupOf(key); if (g) groupMembers(g).forEach((m) => set.add(m)); } return [...set]; }
   let lastPointer = null; // world coords of the mouse, for paste
   let editing = null; // key of the note/shape whose text is being edited
   const active = new Set(); // keys being dragged locally
@@ -354,25 +358,34 @@ function openBoard(B, initialMeta, myName, isAdmin) {
   const myVotes = () => Object.values(S.votes).filter((v) => v && v[uid]).length;
   const zIndexOf = (o) => String(Math.floor((o.z || 0) / 1000) % 2000000000);
 
-  function renderAll() { renderFrames(); renderNotes(); renderShapes(); renderImages(); renderLines(); placeToolbar(); }
+  function renderAll() { renderFrames(); renderNotes(); renderShapes(); renderImages(); renderLines(); renderGroupBoxes(); placeToolbar(); }
 
   // shared pointer handling for notes and shapes
+  // click/drag on an element, aware of groups: 1st click selects the whole group, a click on a selected group picks one item
+  function pointerOnItem(e, k, id, onSingleClick) {
+    const key = K(k, id); const g = groupOf(key);
+    if (e.shiftKey) { toggleInSelection(key); return; }
+    const members = g ? groupMembers(g) : null;
+    const groupWasSel = !!members && members.every((m) => sel.has(m));
+    const wasOnly = singleKey() === key;
+    if (members && !groupWasSel) selectKeys(members);
+    else if (!sel.has(key)) select(k, id);
+    if (readOnly()) return;
+    const keys = selKeys().filter((kk) => canMove(...splitK(kk)));
+    if (!keys.length) return;
+    const u = {}; let z = now();
+    for (const kk of keys) { const [k2, i2] = splitK(kk); if (GK.includes(k2)) { S[k2][i2].z = z++; u[`${kk}/z`] = S[k2][i2].z; } }
+    update(ref(db, base), u).catch(() => {});
+    startDrag(e, keys, (ev) => {
+      if (members && !groupWasSel) return; // first click: keep the whole group selected
+      if (keys.length > 1) { select(k, id); return; }
+      if (wasOnly && onSingleClick) onSingleClick(ev);
+    });
+  }
   function itemPointerDown(e, k, id) {
     if (e.button !== 0 || editing === K(k, id) || handMode() || drawTool()) return;
     e.stopPropagation();
-    if (e.shiftKey) { select(k, id, true); return; }
-    const wasOnly = singleKey() === K(k, id);
-    if (!isSel(k, id)) select(k, id);
-    if (readOnly()) return;
-    const keys = selKeys().filter((key) => canMove(...splitK(key)));
-    if (!keys.length) return;
-    const u = {}; let z = now();
-    for (const key of keys) { const [kk, ii] = splitK(key); if (kk === 'notes' || kk === 'shapes' || kk === 'lines' || kk === 'images') { S[kk][ii].z = z++; u[`${key}/z`] = S[kk][ii].z; } }
-    update(ref(db, base), u).catch(() => {});
-    startDrag(e, keys, (ev) => {
-      if (keys.length > 1) { select(k, id); return; }
-      if (wasOnly && canEdit(k, id) && !ev.target.closest('.vote, .resize')) startEdit(k, id, { x: ev.clientX, y: ev.clientY });
-    });
+    pointerOnItem(e, k, id, (ev) => { if (canEdit(k, id) && !ev.target.closest('.vote, .resize')) startEdit(k, id, { x: ev.clientX, y: ev.clientY }); });
   }
   function itemDblClick(e, k, id) {
     if (k === 'images') { e.stopPropagation(); return; }
@@ -645,11 +658,7 @@ function openBoard(B, initialMeta, myName, isAdmin) {
     hit.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 || handMode() || drawTool()) return;
       e.stopPropagation();
-      if (e.shiftKey) { select('lines', id, true); return; }
-      if (!isSel('lines', id)) select('lines', id);
-      if (readOnly()) return;
-      const keys = selKeys().filter((key) => canMove(...splitK(key)));
-      if (keys.length) startDrag(e, keys, () => { if (keys.length > 1) select('lines', id); });
+      pointerOnItem(e, 'lines', id, null);
     });
     for (const [end, c] of [['1', e1], ['2', e2]]) c.addEventListener('pointerdown', (e) => { if (e.button !== 0 || handMode() || drawTool()) return; e.stopPropagation(); dragEnd(e, id, end); });
     lineLayer.append(g); lineEls.set(id, g);
@@ -828,10 +837,33 @@ function openBoard(B, initialMeta, myName, isAdmin) {
     refreshSel();
   }
   function selectKeys(keys) { sel = new Set(keys); refreshSel(); }
+  function toggleInSelection(key) {
+    const g = groupOf(key); const ks = g ? groupMembers(g) : [key];
+    const on = ks.every((m) => sel.has(m));
+    for (const m of ks) on ? sel.delete(m) : sel.add(m);
+    refreshSel();
+  }
   const selectNotes = (ids) => selectKeys(ids.map((i) => K('notes', i)));
+  function renderGroupBoxes() {
+    const box = $('#groupBoxes'); box.textContent = '';
+    const seen = new Set();
+    for (const key of sel) {
+      const g = groupOf(key); if (!g || seen.has(g)) continue; seen.add(g);
+      const ms = groupMembers(g); if (ms.length < 2 || !ms.every((m) => sel.has(m))) continue;
+      let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+      for (const m of ms) {
+        const [k, id] = splitK(m); const o = obj(k, id);
+        const pts = k === 'lines' ? endPoints(o) : [{ x: o.x, y: o.y }, { x: o.x + o.w, y: o.y + o.h }];
+        for (const q of pts) { x1 = Math.min(x1, q.x); y1 = Math.min(y1, q.y); x2 = Math.max(x2, q.x); y2 = Math.max(y2, q.y); }
+      }
+      const pad = 10 / view.z; const d = h('div', 'gbox');
+      Object.assign(d.style, { left: x1 - pad + 'px', top: y1 - pad + 'px', width: x2 - x1 + pad * 2 + 'px', height: y2 - y1 + pad * 2 + 'px', borderWidth: 1.5 / view.z + 'px' });
+      box.append(d);
+    }
+  }
   function refreshSel() {
     for (const k of ['notes', 'shapes', 'images', 'frames']) els[k].forEach((el, id) => el.classList.toggle('sel', isSel(k, id)));
-    renderLines(); buildToolbar();
+    renderLines(); renderGroupBoxes(); buildToolbar();
   }
   const COLOR_FIELD = { notes: 'color', shapes: 'fill', frames: 'color', lines: 'color' };
   function tbtn(label, title, fn, cls = 'ibtn') { const b = h('button', cls, label); b.title = title; b.onclick = fn; return b; }
@@ -877,6 +909,13 @@ function openBoard(B, initialMeta, myName, isAdmin) {
       const who = h('span', 'chip', 'by ' + (obj(...splitK(keys[0])).author || 'someone')); who.style.fontWeight = '500'; tb.append(who);
     }
     if (isAdmin && selIds().length >= 3) tb.append(tbtn('✦ Cluster', 'Group the selected notes by similar ideas (AI)', openCluster, 'ibtn cl-btn'));
+    if (!readOnly() && !locked.length) {
+      const gk = keys.filter((key) => GK.includes(splitK(key)[0]));
+      const groups = new Set(gk.map(groupOf));
+      const oneGroup = groups.size === 1 && !groups.has(null);
+      if (gk.length >= 2 && !oneGroup) tb.append(tbtn('Group', 'Group (Ctrl/⌘ + G)', groupSelection, 'ibtn txtbtn'));
+      if (gk.some((key) => groupOf(key))) tb.append(tbtn('Ungroup', 'Ungroup (Ctrl/⌘ + Shift + G)', ungroupSelection, 'ibtn txtbtn'));
+    }
     if (!readOnly() && !kinds.has('frames')) tb.append(tbtn('⧉', 'Duplicate (Ctrl/⌘ + D)', duplicateSelected));
     if (isAdmin) {
       const allLocked = locked.length === keys.length;
@@ -974,6 +1013,23 @@ function openBoard(B, initialMeta, myName, isAdmin) {
     commit(p, inv);
     if (rest.length) toast(`Deleted ${mine.length}. ${rest.length} are locked or belong to other people and were kept.`);
   }
+  function groupSelection() {
+    if (readOnly()) return;
+    const keys = selKeys().filter((key) => GK.includes(splitK(key)[0]));
+    if (keys.length < 2) return toast('Select 2 or more items to group');
+    if (keys.some((key) => isLocked(...splitK(key)))) return toast('Unlock the items first');
+    const g = rid(8); const p = {};
+    for (const key of keys) p[`${key}/group`] = g;
+    commit(p); selectKeys(keys); toast(`Grouped ${keys.length} items`);
+  }
+  function ungroupSelection() {
+    if (readOnly()) return;
+    const keys = selKeys().filter((key) => groupOf(key));
+    if (!keys.length) return;
+    if (keys.some((key) => isLocked(...splitK(key)))) return toast('Unlock the items first');
+    const p = {}; for (const key of keys) p[`${key}/group`] = null;
+    commit(p); refreshSel(); toast('Ungrouped');
+  }
   function toggleLock() {
     if (!isAdmin) return;
     const keys = selKeys(); if (!keys.length) return;
@@ -1016,11 +1072,12 @@ function openBoard(B, initialMeta, myName, isAdmin) {
   function pasteClip(clip, at) {
     if (readOnly()) { toast('The board is locked by the facilitator'); return; }
     if (!clip.items?.length) return;
-    const p = {}; const newKeys = []; const idMap = {}; let z = now();
+    const p = {}; const newKeys = []; const idMap = {}; const gMap = {}; let z = now();
     for (const { key, k } of clip.items.slice(0, 300)) { if (['notes', 'shapes', 'lines', 'images'].includes(k)) idMap[key] = K(k, push(R(k)).key); }
     for (const { key, k, o: src } of clip.items.slice(0, 300)) {
       const nk = idMap[key]; if (!nk) continue;
       const o = { ...src, author: me.name, authorUid: uid, z: z++ };
+      if (src.group) o.group = gMap[src.group] || (gMap[src.group] = rid(8)); else delete o.group;
       if (k === 'lines') {
         o.x1 = Math.round(at.x + src.x1); o.y1 = Math.round(at.y + src.y1); o.x2 = Math.round(at.x + src.x2); o.y2 = Math.round(at.y + src.y2);
         for (const end of ['from', 'to']) { if (src[end] && idMap[src[end]]) { const [kk, ii] = splitK(idMap[src[end]]); o[end] = { k: kk, id: ii }; } else delete o[end]; }
@@ -1275,7 +1332,7 @@ function openBoard(B, initialMeta, myName, isAdmin) {
         if (L.locked) continue; const [p, q] = endPoints(L);
         if (Math.min(p.x, q.x) < b.x && Math.max(p.x, q.x) > a.x && Math.min(p.y, q.y) < b.y && Math.max(p.y, q.y) > a.y) hit.push(K('lines', id));
       }
-      sel = new Set([...base0, ...hit]);
+      sel = new Set([...base0, ...expandGroups(hit).filter((m) => !isLocked(...splitK(m)))]);
       for (const k of ['notes', 'shapes', 'images', 'frames']) els[k].forEach((el, id) => el.classList.toggle('sel', isSel(k, id)));
       renderLines();
     };
@@ -1347,6 +1404,7 @@ function openBoard(B, initialMeta, myName, isAdmin) {
     if (mod && key === 'z' && !e.shiftKey) { e.preventDefault(); undo(); return; }
     if (mod && ((key === 'z' && e.shiftKey) || key === 'y')) { e.preventDefault(); redo(); return; }
     if (mod && e.shiftKey && key === 'l') { e.preventDefault(); toggleLock(); return; }
+    if (mod && key === 'g') { e.preventDefault(); e.shiftKey ? ungroupSelection() : groupSelection(); return; }
     if ((e.key === 'Delete' || e.key === 'Backspace') && sel.size) { e.preventDefault(); deleteSelected(); }
     else if (e.key === 'Escape') { select(null); setTool('pointer'); $('#menu').hidden = true; $('#shapePop').hidden = true; }
     else if (mod && key === 'a') {

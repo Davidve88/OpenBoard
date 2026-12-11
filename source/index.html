@@ -144,6 +144,8 @@ input{font:inherit}
 .ntext b{font-weight:700}
 .boldbtn{font-weight:800;min-width:34px;font-family:Georgia,serif}
 .boldbtn.on{background:var(--ink);color:#fff}
+.gbox{position:absolute;border:1.5px dashed var(--accent);border-radius:6px;pointer-events:none;z-index:2147481000}
+.txtbtn{font-size:13px;font-weight:600}
 #marquee{position:fixed;z-index:8;border:1.5px solid var(--accent);background:rgba(31,111,92,.08);border-radius:3px;pointer-events:none}
 .sep{width:1px;height:22px;background:var(--line);margin:0 2px}
 .swatches{display:flex;gap:4px;padding:0 4px}
@@ -272,7 +274,7 @@ textarea.field{resize:vertical;font:inherit}
 
 <!-- Board -->
 <section id="board" class="screen" hidden>
-  <div id="viewport"><div id="world"><div id="frames"></div><div id="notes"></div><svg id="lineLayer"><path id="lineTemp" style="display:none"/></svg><div id="drawTemp"></div><div id="cursors"></div></div></div>
+  <div id="viewport"><div id="world"><div id="frames"></div><div id="notes"></div><svg id="lineLayer"><path id="lineTemp" style="display:none"/></svg><div id="drawTemp"></div><div id="groupBoxes"></div><div id="cursors"></div></div></div>
 
   <div class="bar" id="top-left">
     <a href="./" title="Home" style="display:flex"><div class="logo"></div></a>
