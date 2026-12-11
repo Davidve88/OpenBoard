@@ -126,6 +126,73 @@ function showHome() {
   };
 }
 
+/* ================= rich text: **bold** stored inside plain text ================= */
+const escHtml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+// "a **b** c" -> [{t:'a ', b:false}, {t:'b', b:true}, {t:' c', b:false}]
+function mdRuns(md) {
+  const out = []; const re = /\*\*([\s\S]+?)\*\*/g; let last = 0, m;
+  md = md || '';
+  while ((m = re.exec(md))) {
+    if (m.index > last) out.push({ t: md.slice(last, m.index), b: false });
+    out.push({ t: m[1], b: true }); last = re.lastIndex;
+  }
+  if (last < md.length) out.push({ t: md.slice(last), b: false });
+  return out;
+}
+const plainText = (md) => mdRuns(md).map((r) => r.t).join('');
+const mdToHtml = (md) => mdRuns(md).map((r) => (r.b ? '<b>' + escHtml(r.t) + '</b>' : escHtml(r.t))).join('');
+// read a contenteditable element back into "**bold**" text
+function domToMd(root) {
+  const runs = [];
+  const add = (t, b) => { if (t) runs.push({ t, b }); };
+  const isBlock = (n) => n.nodeType === 1 && /^(DIV|P|LI)$/.test(n.nodeName);
+  const isBold = (n) => n.nodeType === 1 && (/^(B|STRONG)$/.test(n.nodeName) || /^(bold|[6-9]00)$/.test(n.style?.fontWeight || ''));
+  const notBold = (n) => n.nodeType === 1 && /^(normal|[1-5]00)$/.test(n.style?.fontWeight || '');
+  const walk = (n, bold) => {
+    for (const c of n.childNodes) {
+      if (c.nodeType === 3) add(c.data, bold);
+      else if (c.nodeName === 'BR') { if (!(c === n.lastChild && isBlock(n) && n.childNodes.length > 1)) add('\n', false); }
+      else if (c.nodeType === 1) {
+        if (isBlock(c) && runs.length && !runs[runs.length - 1].t.endsWith('\n')) add('\n', false);
+        walk(c, notBold(c) ? false : bold || isBold(c));
+      }
+    }
+  };
+  walk(root, false);
+  let md = '';
+  const merged = [];
+  for (const r of runs) { const p = merged[merged.length - 1]; if (p && p.b === r.b) p.t += r.t; else merged.push({ ...r }); }
+  for (const r of merged) {
+    if (!r.b || !r.t.trim()) { md += r.t; continue; }
+    // keep spaces and line breaks outside the markers
+    const lead = r.t.match(/^\s*/)[0], trail = r.t.match(/\s*$/)[0];
+    md += lead + r.t.trim().split('\n').map((line) => (line.trim() ? '**' + line + '**' : line)).join('\n') + trail;
+  }
+  return md.replace(/\n$/, '');
+}
+// word-wrap runs for canvas export: returns lines of [{t, b}]
+function wrapRuns(ctx, md, maxW, fontFor2) {
+  const lines = [];
+  for (const para of (md || '').split('\n')) {
+    const words = [];
+    for (const r of mdRuns(para)) for (const w of r.t.split(/(\s+)/)) if (w) words.push({ t: w, b: r.b });
+    let line = [], width = 0;
+    for (const w of words) {
+      ctx.font = fontFor2(w.b); const ww = ctx.measureText(w.t).width;
+      if (width + ww > maxW && line.length && w.t.trim()) { lines.push(line); line = []; width = 0; if (!w.t.trim()) continue; }
+      line.push(w); width += ww;
+    }
+    lines.push(line);
+  }
+  return lines;
+}
+function drawRuns(ctx, line, x, y, fontFor2, align) {
+  let w = 0; for (const r of line) { ctx.font = fontFor2(r.b); w += ctx.measureText(r.t).width; }
+  let cx = align === 'center' ? x - w / 2 : x;
+  ctx.textAlign = 'start';
+  for (const r of line) { ctx.font = fontFor2(r.b); ctx.fillText(r.t, cx, y); cx += ctx.measureText(r.t).width; }
+}
+
 /* ================= board ================= */
 function openBoard(B, initialMeta, myName, isAdmin) {
   screen('board');
@@ -223,7 +290,7 @@ function openBoard(B, initialMeta, myName, isAdmin) {
         const keep = {}; for (const g of GEOM) if (g in cur[id]) keep[g] = cur[id][g];
         cur[id] = { ...data[id], ...keep };
       } else cur[id] = data[id];
-      if (editing === key) { const tx = elOf(kind, id)?.querySelector('.ntext'); if (tx) cur[id].text = tx.innerText.replace(/\n$/, ''); }
+      if (editing === key) { const tx = elOf(kind, id)?.querySelector('.ntext'); if (tx) cur[id].text = domToMd(tx); }
     }
     for (const id of Object.keys(cur)) if (!(id in data) && !active.has(K(kind, id))) delete cur[id];
   }
@@ -282,7 +349,7 @@ function openBoard(B, initialMeta, myName, isAdmin) {
   /* ---------- rendering ---------- */
   const els = { notes: new Map(), shapes: new Map(), images: new Map(), frames: new Map() };
   const elOf = (k, id) => els[k]?.get(id);
-  const fontFor = (t, w, hh) => { const area = (w * hh) / 40000; const n = (t || '').length / area; return n < 30 ? 20 : n < 70 ? 17 : n < 140 ? 15 : n < 260 ? 13 : 11; };
+  const fontFor = (t, w, hh) => { const area = (w * hh) / 40000; const n = plainText(t).length / area; return n < 30 ? 20 : n < 70 ? 17 : n < 140 ? 15 : n < 260 ? 13 : 11; };
   const votesOf = (id) => Object.keys(S.votes[id] || {}).length;
   const myVotes = () => Object.values(S.votes).filter((v) => v && v[uid]).length;
   const zIndexOf = (o) => String(Math.floor((o.z || 0) / 1000) % 2000000000);
@@ -317,7 +384,11 @@ function openBoard(B, initialMeta, myName, isAdmin) {
   function wireText(tx, k, id) {
     tx.addEventListener('input', () => saveText(k, id));
     tx.addEventListener('paste', (e) => { e.preventDefault(); e.stopPropagation(); document.execCommand('insertText', false, e.clipboardData.getData('text/plain')); });
-    tx.addEventListener('keydown', (e) => { if (e.key === 'Escape' || (e.key === 'Enter' && (e.metaKey || e.ctrlKey))) { e.preventDefault(); tx.blur(); } e.stopPropagation(); });
+    tx.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' || (e.key === 'Enter' && (e.metaKey || e.ctrlKey))) { e.preventDefault(); tx.blur(); }
+      else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'b') { e.preventDefault(); toggleBold(); }
+      e.stopPropagation();
+    });
     tx.addEventListener('blur', () => endEdit(k, id));
   }
   function resizeHandle(el, k, id, minW, minH) {
@@ -353,7 +424,7 @@ function openBoard(B, initialMeta, myName, isAdmin) {
       el.style.background = NOTE_COLORS[n.color] || NOTE_COLORS.yellow;
       el.style.zIndex = zIndexOf(n);
       const tx = el.firstChild;
-      if (editing !== K('notes', id) && tx.textContent !== (n.text || '')) tx.textContent = n.text || '';
+      if (editing !== K('notes', id) && tx.dataset.src !== (n.text || '')) { tx.innerHTML = mdToHtml(n.text); tx.dataset.src = n.text || ''; }
       tx.style.fontSize = fontFor(n.text, n.w, n.h) + 'px';
       el.querySelector('.author').textContent = n.author || '';
       const vb = el.querySelector('.vote'); const c = votesOf(id);
@@ -476,7 +547,7 @@ function openBoard(B, initialMeta, myName, isAdmin) {
       if (SHAPE_SVG[type]) { body.style.background = 'none'; const poly = body.querySelector('polygon'); if (poly) poly.setAttribute('fill', fill); }
       else body.style.background = fill;
       const tx = el.querySelector('.ntext');
-      if (editing !== K('shapes', id) && tx.textContent !== (s.text || '')) tx.textContent = s.text || '';
+      if (editing !== K('shapes', id) && tx.dataset.src !== (s.text || '')) { tx.innerHTML = mdToHtml(s.text); tx.dataset.src = s.text || ''; }
       tx.style.fontSize = Math.min(fontFor(s.text, s.w, s.h), Math.max(11, s.h / 4)) + 'px';
       el.classList.toggle('sel', isSel('shapes', id));
       el.classList.toggle('dragging', active.has(K('shapes', id)));
@@ -773,7 +844,12 @@ function openBoard(B, initialMeta, myName, isAdmin) {
   function buildToolbar() {
     const tb = $('#ntb'); tb.textContent = '';
     const keys = selKeys();
-    if (!keys.length || editing) { tb.hidden = true; return; }
+    if (editing) {
+      const b = tbtn('B', 'Bold (Ctrl/⌘ + B)', toggleBold, 'ibtn boldbtn' + (document.queryCommandState('bold') ? ' on' : ''));
+      b.addEventListener('pointerdown', (e) => e.preventDefault()); b.addEventListener('mousedown', (e) => e.preventDefault());
+      tb.append(b); tb.hidden = false; placeToolbar(); return;
+    }
+    if (!keys.length) { tb.hidden = true; return; }
     const kinds = new Set(keys.map((key) => splitK(key)[0]));
     const editable = readOnly() ? [] : keys.filter((key) => canEdit(...splitK(key)));
     const locked = keys.filter((key) => isLocked(...splitK(key)));
@@ -824,7 +900,7 @@ function openBoard(B, initialMeta, myName, isAdmin) {
   function placeToolbar() {
     const tb = $('#ntb');
     if (tb.hidden) return;
-    const rects = selKeys().map(screenRectOf).filter(Boolean);
+    const rects = (editing ? [editing] : selKeys()).map(screenRectOf).filter(Boolean);
     if (!rects.length) { tb.hidden = true; return; }
     let l = Infinity, r = -Infinity, t = Infinity;
     for (const b of rects) { l = Math.min(l, b.left); r = Math.max(r, b.right); t = Math.min(t, b.top); }
@@ -908,7 +984,7 @@ function openBoard(B, initialMeta, myName, isAdmin) {
   }
 
   /* ---------- copy & paste ---------- */
-  const clipText = (keys) => keys.map((key) => (obj(...splitK(key))?.text || '').trim()).filter(Boolean).join('\n\n');
+  const clipText = (keys) => keys.map((key) => plainText(obj(...splitK(key))?.text || '').trim()).filter(Boolean).join('\n\n');
   function clipFrom(keys) {
     const items = keys.map((key) => [key, ...splitK(key)]).filter(([, k, id]) => obj(k, id) && k !== 'frames');
     const pts = [];
@@ -1012,6 +1088,14 @@ function openBoard(B, initialMeta, myName, isAdmin) {
   /* ---------- editing text (notes & shapes) ---------- */
   const pushText = throttle((key, text) => update(ref(db, base), { [`${key}/text`]: text }).catch(denied), 250);
   let textBefore = '';
+  function toggleBold() {
+    if (!editing) return;
+    document.execCommand('styleWithCSS', false, false);
+    document.execCommand('bold');
+    saveText(...splitK(editing)); syncBoldBtn();
+  }
+  function syncBoldBtn() { const b = $('#ntb .boldbtn'); if (b) b.classList.toggle('on', document.queryCommandState('bold')); }
+  document.addEventListener('selectionchange', () => { if (editing) syncBoldBtn(); });
   function caretAt(x, y) {
     if (document.caretPositionFromPoint) { const p = document.caretPositionFromPoint(x, y); if (!p) return null; const r = document.createRange(); r.setStart(p.offsetNode, p.offset); return r; }
     return document.caretRangeFromPoint ? document.caretRangeFromPoint(x, y) : null;
@@ -1039,7 +1123,7 @@ function openBoard(B, initialMeta, myName, isAdmin) {
   }
   function saveText(k, id, pushIt = true) {
     const el = elOf(k, id); const o = obj(k, id); if (!el || !o) return;
-    let text = el.querySelector('.ntext').innerText.replace(/\n$/, '');
+    let text = domToMd(el.querySelector('.ntext'));
     if (text.length > 1000) text = text.slice(0, 1000);
     o.text = text;
     if (pushIt) pushText(K(k, id), text);
@@ -1048,7 +1132,7 @@ function openBoard(B, initialMeta, myName, isAdmin) {
     if (editing !== K(k, id)) return;
     saveText(k, id, false); pushText.cancel();
     const el = elOf(k, id);
-    if (el) { el.classList.remove('editing'); el.querySelector('.ntext').contentEditable = 'false'; }
+    if (el) { el.classList.remove('editing'); const tx = el.querySelector('.ntext'); tx.contentEditable = 'false'; tx.dataset.src = '\u0000'; }
     editing = null;
     const o = obj(k, id);
     if (o) {
@@ -1343,7 +1427,7 @@ function openBoard(B, initialMeta, myName, isAdmin) {
     const esc = (v) => '"' + String(v ?? '').replace(/"/g, '""') + '"';
     const rows = [['Section', 'Note', 'Votes', 'Author', 'Color']];
     Object.entries(S.notes)
-      .map(([id, n]) => [sectionOf(n), n.text, votesOf(id), n.author, n.color])
+      .map(([id, n]) => [sectionOf(n), plainText(n.text), votesOf(id), n.author, n.color])
       .sort((a, b) => a[0].localeCompare(b[0]) || b[2] - a[2])
       .forEach((r) => rows.push(r));
     download(new Blob(['﻿' + rows.map((r) => r.map(esc).join(',')).join('\r\n')], { type: 'text/csv' }), fileName('csv'));
@@ -1390,17 +1474,19 @@ function openBoard(B, initialMeta, myName, isAdmin) {
         else ctx.roundRect(n.x, n.y, n.w, n.h, n.type === 'round' ? 14 : 0);
         if (n.fill !== 'none') { ctx.fillStyle = SHAPE_COLORS[n.fill] || SHAPE_COLORS.white; ctx.fill(); }
         ctx.strokeStyle = '#3d3a33'; ctx.lineWidth = 1.5; ctx.stroke(); ctx.restore();
-        const fs = Math.min(fontFor(n.text, n.w, n.h), Math.max(11, n.h / 4)); ctx.fillStyle = '#1d1b16'; ctx.font = `${fs}px ${font}`; ctx.textAlign = 'center';
-        const lines = wrap(ctx, n.text, n.w * (n.type === 'diamond' || n.type === 'triangle' ? 0.55 : 0.85)); const lh = fs * 1.3;
+        const fs = Math.min(fontFor(n.text, n.w, n.h), Math.max(11, n.h / 4)); ctx.fillStyle = '#1d1b16';
+        const ff = (b) => `${b ? 'bold ' : ''}${fs}px ${font}`;
+        const lines = wrapRuns(ctx, n.text, n.w * (n.type === 'diamond' || n.type === 'triangle' ? 0.55 : 0.85), ff); const lh = fs * 1.3;
         const y0 = n.y + n.h / 2 - (lines.length * lh) / 2 + fs * 0.9 + (n.type === 'triangle' ? n.h * 0.15 : 0);
-        lines.forEach((l, i) => ctx.fillText(l, n.x + n.w / 2, y0 + i * lh)); ctx.textAlign = 'start';
+        lines.forEach((l, i) => drawRuns(ctx, l, n.x + n.w / 2, y0 + i * lh, ff, 'center'));
         continue;
       }
       ctx.save(); ctx.shadowColor = 'rgba(60,40,0,.18)'; ctx.shadowBlur = 10; ctx.shadowOffsetY = 3;
       ctx.fillStyle = NOTE_COLORS[n.color] || NOTE_COLORS.yellow; ctx.fillRect(n.x, n.y, n.w, n.h); ctx.restore();
-      const fs = fontFor(n.text, n.w, n.h); ctx.fillStyle = '#1d1b16'; ctx.font = `${fs}px ${font}`;
-      const lines = wrap(ctx, n.text, n.w - 28); const lh = fs * 1.3; const maxLines = Math.floor((n.h - 50) / lh);
-      lines.slice(0, maxLines).forEach((l, i) => ctx.fillText(l, n.x + 14, n.y + 14 + fs + i * lh));
+      const fs = fontFor(n.text, n.w, n.h); ctx.fillStyle = '#1d1b16';
+      const ff = (b) => `${b ? 'bold ' : ''}${fs}px ${font}`;
+      const lines = wrapRuns(ctx, n.text, n.w - 28, ff); const lh = fs * 1.3; const maxLines = Math.floor((n.h - 50) / lh);
+      lines.slice(0, maxLines).forEach((l, i) => drawRuns(ctx, l, n.x + 14, n.y + 14 + fs + i * lh, ff));
       ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.font = `11px ${font}`; ctx.fillText(n.author || '', n.x + 14, n.y + n.h - 14);
       const v = votesOf(id);
       if (v) { ctx.fillStyle = '#1d1b16'; ctx.beginPath(); ctx.roundRect(n.x + n.w - 44, n.y + n.h - 30, 34, 20, 10); ctx.fill(); ctx.fillStyle = '#fff'; ctx.font = `bold 12px ${font}`; ctx.fillText('● ' + v, n.x + n.w - 38, n.y + n.h - 16); }
@@ -1439,7 +1525,7 @@ function openBoard(B, initialMeta, myName, isAdmin) {
   }
   function openCluster() {
     if (!isAdmin) return;
-    const ids = selIds().filter((i) => (S.notes[i].text || '').trim() && !S.notes[i].locked);
+    const ids = selIds().filter((i) => plainText(S.notes[i].text).trim() && !S.notes[i].locked);
     if (ids.length < 3) return toast('Select at least 3 notes with text to cluster');
     CL.ids = ids; CL.result = null; CL.skipped = [];
     cl$('#clQ').value = guessQuestion(ids);
@@ -1494,7 +1580,7 @@ function openBoard(B, initialMeta, myName, isAdmin) {
     const k = cl$('#clN').value;
     const question = cl$('#clQ').value.trim().slice(0, 300);
     const custom = cl$('#clCustom').value.trim().slice(0, 500);
-    const list = CL.ids.map((id, i) => `n${i + 1}: ${S.notes[id].text.trim().replace(/\s+/g, ' ').slice(0, 400)}`).join('\n');
+    const list = CL.ids.map((id, i) => `n${i + 1}: ${plainText(S.notes[id].text).trim().replace(/\s+/g, ' ').slice(0, 400)}`).join('\n');
     const L = ['You are helping a workshop facilitator organize sticky notes from a brainstorm.'];
     if (question) {
       L.push(`Every note was written in response to this question or topic: "${question}".`,
@@ -1568,12 +1654,12 @@ function openBoard(B, initialMeta, myName, isAdmin) {
       const head = h('div', 'cl-head'); head.append(name, h('span', 'chip', c.notes.length + (c.notes.length === 1 ? ' note' : ' notes')));
       row.append(head);
       if (c.summary) row.append(h('div', 'cl-sum', c.summary));
-      row.append(h('div', 'cl-prev', c.notes.slice(0, 3).map((id) => '“' + (S.notes[id]?.text || '').trim().slice(0, 50) + '”').join('  ·  ') + (c.notes.length > 3 ? '  …' : '')));
+      row.append(h('div', 'cl-prev', c.notes.slice(0, 3).map((id) => '“' + plainText(S.notes[id]?.text).trim().slice(0, 50) + '”').join('  ·  ') + (c.notes.length > 3 ? '  …' : '')));
       box.append(row);
     });
     const sk = cl$('.cl-skipped');
     sk.hidden = !CL.skipped.length;
-    sk.textContent = CL.skipped.length ? `Left in place (restates the question): ${CL.skipped.map((id) => '“' + (S.notes[id]?.text || '').trim().slice(0, 40) + '”').join(', ')}` : '';
+    sk.textContent = CL.skipped.length ? `Left in place (restates the question): ${CL.skipped.map((id) => '“' + plainText(S.notes[id]?.text).trim().slice(0, 40) + '”').join(', ')}` : '';
   }
   function applyClusters() {
     const clusters = CL.result.map((c) => ({ ...c, notes: c.notes.filter((id) => S.notes[id]) })).filter((c) => c.notes.length);
